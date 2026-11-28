@@ -51,30 +51,44 @@ export const SCENE_IMAGES = {
  * Cloudinary Live Scenes Cache & Fetcher
  */
 let cloudScenesCache = null;
+let cloudScenesCacheTime = 0;
+const CLOUD_SCENES_TTL_MS = 5 * 60 * 1000; // Refresh every 5 minutes so newly uploaded scenes appear automatically
 
 export async function fetchCloudScenes(forceRefresh = false) {
-  if (cloudScenesCache && !forceRefresh) return cloudScenesCache;
-  try {
-    const isLocalHost =
-      typeof window !== "undefined" &&
-      (window.location.hostname === "localhost" ||
-        window.location.hostname === "127.0.0.1");
-    const base = isLocalHost
-      ? "http://localhost:5000"
-      : "https://bhagavad-gita-backend-jy1a.onrender.com";
-
-    const res = await fetch(`${base}/api/scenes${forceRefresh ? "?refresh=true" : ""}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data.success && Array.isArray(data.scenes) && data.scenes.length > 0) {
-        cloudScenesCache = data.scenes.map((s) => s.url);
-        return cloudScenesCache;
-      }
-    }
-  } catch (err) {
-    console.warn("Could not fetch cloud scenes from backend:", err.message);
+  if (cloudScenesCache && !forceRefresh && Date.now() - cloudScenesCacheTime < CLOUD_SCENES_TTL_MS) {
+    return cloudScenesCache;
   }
-  return null;
+
+  const isLocalHost =
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1");
+
+  const endpoints = isLocalHost
+    ? ["http://localhost:5000", "https://bhagavad-gita-backend-jy1a.onrender.com"]
+    : ["https://bhagavad-gita-backend-jy1a.onrender.com"];
+
+  for (const base of endpoints) {
+    try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), base.includes("localhost") ? 1500 : 12000);
+      const res = await fetch(`${base}/api/scenes${forceRefresh ? "?refresh=true" : ""}`, {
+        signal: ctrl.signal,
+      });
+      clearTimeout(tid);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && Array.isArray(data.scenes) && data.scenes.length > 0) {
+          cloudScenesCache = data.scenes.map((s) => s.url);
+          cloudScenesCacheTime = Date.now();
+          return cloudScenesCache;
+        }
+      }
+    } catch (err) {
+      console.warn(`Could not fetch cloud scenes from ${base}:`, err.message);
+    }
+  }
+  return cloudScenesCache;
 }
 
 /**
