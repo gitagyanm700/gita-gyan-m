@@ -567,6 +567,27 @@ export async function createStoryVideoRenderer({
 
   const totalDuration = currentClock + OUTRO_DUR;
 
+  // Pre-calculate wrapped Header Pill dimensions so long titles expand the box cleanly without overlapping logo
+  const pillW = isPortrait ? width - 80 : Math.min(width - 80, 580);
+  const pillX = 40;
+  const pillY = isPortrait ? 36 : 28;
+  const logoSize = 34;
+  const logoPadLeft = 10;
+  const logoGap = 10;
+  const textAreaLeftOffset = imgLogo ? logoPadLeft + logoSize + logoGap : 18;
+  const textAreaRightPad = 16;
+  const maxTitleW = pillW - textAreaLeftOffset - textAreaRightPad;
+
+  const headerTitle = title || "શ્રીમદ્ ભગવદ્ ગીતા બોધ";
+  const titleFont = `bold ${isPortrait ? "17px" : "16px"} 'Noto Sans Gujarati', 'Mukta', sans-serif`;
+  ctx.font = titleFont;
+  const wrappedTitle = wrapStoryLines(ctx, headerTitle, maxTitleW);
+  const titleLines = wrappedTitle.lines.length > 0 ? wrappedTitle.lines.map((l) => l.text) : [headerTitle];
+  const titleLineH = isPortrait ? 23 : 22;
+  const pillH = titleLines.length <= 1 ? 44 : Math.max(44, 22 + titleLines.length * titleLineH);
+  const pillRadius = Math.min(22, pillH / 2);
+  const titleCenterX = pillX + textAreaLeftOffset + maxTitleW / 2;
+
   onProgress({ stage: "render_ready", percent: 70, message: "રેન્ડરિંગ સેટઅપ તૈયાર છે!" });
 
   /**
@@ -619,39 +640,38 @@ export async function createStoryVideoRenderer({
       }
     }
 
-    // 3. Render Top Pill Header (Displays Story Name ONLY - No "Scene 1/2/3"!)
+    // 3. Render Top Pill Header (Displays Story Name ONLY, expands vertically & never overlaps logo)
     ctx.save();
-    const pillW = isPortrait ? width - 80 : 420;
-    const pillH = 44;
-    const pillX = isPortrait ? 40 : 40;
-    const pillY = isPortrait ? 36 : 28;
-
     ctx.fillStyle = "rgba(4, 12, 34, 0.55)";
     ctx.strokeStyle = "rgba(251, 191, 36, 0.45)";
     ctx.lineWidth = 1.5;
-    roundRect(ctx, pillX, pillY, pillW, pillH, 22);
+    roundRect(ctx, pillX, pillY, pillW, pillH, pillRadius);
     ctx.fill();
     ctx.stroke();
 
     if (imgLogo) {
-      ctx.drawImage(imgLogo, pillX + 8, pillY + 5, 34, 34);
+      const logoY = pillY + (pillH - logoSize) / 2;
+      ctx.drawImage(imgLogo, pillX + logoPadLeft, logoY, logoSize, logoSize);
     }
 
-    ctx.font = `bold ${isPortrait ? "17px" : "16px"} 'Noto Sans Gujarati', 'Mukta', sans-serif`;
+    ctx.font = titleFont;
     ctx.textAlign = "center";
-    const headerTitle = title || "શ્રીમદ્ ભગવદ્ ગીતા બોધ";
-    const titleX = pillX + pillW / 2 + (imgLogo ? 12 : 0);
-    const titleY = pillY + 28;
-    // Crisp instant drop shadow (0ms GPU overhead, no CPU Gaussian blur)
-    ctx.fillStyle = "rgba(0, 0, 0, 0.85)";
-    ctx.fillText(headerTitle, titleX + 1.2, titleY + 1.2);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText(headerTitle, titleX, titleY);
+    ctx.textBaseline = "middle";
+    const totalTitleTextH = titleLines.length * titleLineH;
+    const firstTitleLineY = pillY + (pillH - totalTitleTextH) / 2 + titleLineH / 2;
+    titleLines.forEach((lineText, idx) => {
+      const ly = firstTitleLineY + idx * titleLineH;
+      // Crisp instant drop shadow (0ms GPU overhead, no CPU Gaussian blur)
+      ctx.fillStyle = "rgba(0, 0, 0, 0.85)";
+      ctx.fillText(lineText, titleCenterX + 1.2, ly + 1.2, maxTitleW);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(lineText, titleCenterX, ly, maxTitleW);
+    });
 
     ctx.restore();
 
     // 4. Render Active Scene Subtitles
-    // Notice: cardY is moved right beneath header pill (cardY = 96) to reduce gap and keep deities fully visible!
+    // Notice: cardY is positioned dynamically right beneath header pill so expanded titles never overlap subtitles!
     if (activeScene && t >= activeScene.startTime && t <= activeScene.endTime + 0.2) {
       const elapsed = t - activeScene.startTime;
       const progress = Math.min(1, elapsed / activeScene.duration);
@@ -669,7 +689,7 @@ export async function createStoryVideoRenderer({
 
         if (subtitlePos === "bottom") cardY = height - cardH - 120;
         else if (subtitlePos === "center") cardY = (height - cardH) / 2;
-        else cardY = 96; // Compact gap right beneath top header pill!
+        else cardY = pillY + pillH + 16; // Dynamic gap beneath top header pill!
 
         fontSize = 22;
         lineSpacing = 34;
