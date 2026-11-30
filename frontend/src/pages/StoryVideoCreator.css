@@ -937,29 +937,43 @@
   border: 1px solid transparent;
 }
 
-.studio-header-btn.save-project {
-  background: rgba(16, 185, 129, 0.16);
-  border: 1px solid rgba(52, 211, 153, 0.45);
+.studio-autosave-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 15px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.35);
   color: #6ee7b7;
+  user-select: none;
+  transition: all 0.2s ease;
 }
 
-.studio-header-btn.save-project:hover {
-  background: rgba(16, 185, 129, 0.3);
-  color: #ffffff;
-  border-color: #34d399;
-  transform: translateY(-2px);
+.studio-autosave-pill.status-saving {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fde68a;
 }
 
-.studio-header-btn.save-project:disabled,
-.studio-header-btn.save-project.disabled {
-  opacity: 0.38 !important;
-  cursor: not-allowed !important;
-  pointer-events: none !important;
-  transform: none !important;
-  box-shadow: none !important;
-  background: rgba(255, 255, 255, 0.04) !important;
-  border-color: rgba(255, 255, 255, 0.12) !important;
-  color: #64748b !important;
+.studio-autosave-pill.status-local {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.4);
+  color: #7dd3fc;
+}
+
+.studio-autosave-pill.status-error {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
+}
+
+.studio-autosave-pill.status-idle {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #cbd5e1;
 }
 
 .studio-header-btn.new-project {

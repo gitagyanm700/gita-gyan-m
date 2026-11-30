@@ -28,7 +28,6 @@ import {
   Volume2,
   FolderArchive,
   PlusCircle,
-  Save,
   Clock,
   Calendar,
   Check,
@@ -97,6 +96,19 @@ export default function StoryVideoCreator() {
   // Scenes
   const [scenes, setScenes] = useState(INITIAL_SCENES);
   const [draftLoaded, setDraftLoaded] = useState(false);
+  const [autoSaveStatus, setAutoSaveStatus] = useState("idle"); // "idle" | "saving" | "saved" | "local" | "error"
+
+  const activeProjectIdRef = useRef(activeProjectId);
+  const isAutoSavingRef = useRef(false);
+  const pendingAutoSaveRef = useRef(false);
+  const inFlightSavePromiseRef = useRef(null);
+  const suppressAutoSaveRef = useRef(true);
+  const isDirtyRef = useRef(false);
+  const autoSaveTimerRef = useRef(null);
+
+  useEffect(() => {
+    activeProjectIdRef.current = activeProjectId;
+  }, [activeProjectId]);
 
   // Check if current project has actual content (text or image)
   const hasProjectContent = useMemo(() => {
@@ -108,6 +120,30 @@ export default function StoryVideoCreator() {
     );
   }, [scenes]);
 
+  const latestSnapshotRef = useRef({
+    draftLoaded: false,
+    hasProjectContent: false,
+    title: "",
+    lang: "gu",
+    aspectRatio: "16:9",
+    subtitlePos: "bottom",
+    voice: "gu-IN-DhwaniNeural",
+    scenes: INITIAL_SCENES,
+  });
+
+  useEffect(() => {
+    latestSnapshotRef.current = {
+      draftLoaded,
+      hasProjectContent,
+      title,
+      lang,
+      aspectRatio,
+      subtitlePos,
+      voice,
+      scenes,
+    };
+  }, [draftLoaded, hasProjectContent, title, lang, aspectRatio, subtitlePos, voice, scenes]);
+
   // Restore active draft from IndexedDB on page load (so refresh keeps current unsaved work, but NEVER auto-opens old projects)
   useEffect(() => {
     let isMounted = true;
@@ -115,6 +151,7 @@ export default function StoryVideoCreator() {
       const draft = await loadStoryDraft();
       if (isMounted && draft) {
         if (draft.activeProjectId) {
+          activeProjectIdRef.current = draft.activeProjectId;
           setActiveProjectId(draft.activeProjectId);
           try {
             localStorage.setItem("story_creator_active_project_id", draft.activeProjectId);
@@ -136,12 +173,13 @@ export default function StoryVideoCreator() {
     };
   }, []);
 
-  // Debounced auto-save to IndexedDB whenever user edits anything
+  // Debounced auto-save to IndexedDB + Shared Project Library (My Projects)
   useEffect(() => {
     if (!draftLoaded) return;
+
     const timer = setTimeout(() => {
       saveStoryDraft({
-        activeProjectId,
+        activeProjectId: activeProjectIdRef.current,
         title,
         lang,
         aspectRatio,
@@ -150,15 +188,83 @@ export default function StoryVideoCreator() {
         scenes,
       });
       try {
-        if (activeProjectId) {
-          localStorage.setItem("story_creator_active_project_id", activeProjectId);
+        if (activeProjectIdRef.current) {
+          localStorage.setItem("story_creator_active_project_id", activeProjectIdRef.current);
         } else {
           localStorage.removeItem("story_creator_active_project_id");
         }
       } catch (e) {}
     }, 400);
+
     return () => clearTimeout(timer);
   }, [title, lang, aspectRatio, subtitlePos, voice, scenes, activeProjectId, draftLoaded]);
+
+  useEffect(() => {
+    if (!draftLoaded) return;
+
+    if (suppressAutoSaveRef.current) {
+      suppressAutoSaveRef.current = false;
+      return;
+    }
+
+    const canAutoSave =
+      hasProjectContent || Boolean(activeProjectIdRef.current && title.trim().length > 0);
+    if (!canAutoSave) return;
+
+    isDirtyRef.current = true;
+    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    autoSaveTimerRef.current = setTimeout(() => {
+      performProjectSave({ silent: true });
+    }, 1200);
+
+    return () => {
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    };
+  }, [title, lang, aspectRatio, subtitlePos, voice, scenes, hasProjectContent, draftLoaded]);
+
+  // Flush auto-save on accidental exit, tab switch, or navigation unmount
+  useEffect(() => {
+    const flushOnExit = () => {
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+      const snap = latestSnapshotRef.current;
+      if (!snap.draftLoaded) return;
+      const canSave =
+        snap.hasProjectContent ||
+        Boolean(activeProjectIdRef.current && snap.title.trim().length > 0);
+      if (canSave && (isDirtyRef.current || !activeProjectIdRef.current)) {
+        saveStoryDraft({
+          activeProjectId: activeProjectIdRef.current,
+          title: snap.title,
+          lang: snap.lang,
+          aspectRatio: snap.aspectRatio,
+          subtitlePos: snap.subtitlePos,
+          voice: snap.voice,
+          scenes: snap.scenes,
+        });
+        performProjectSave({ silent: true });
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        flushOnExit();
+      }
+    };
+
+    window.addEventListener("beforeunload", flushOnExit);
+    window.addEventListener("pagehide", flushOnExit);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      window.removeEventListener("beforeunload", flushOnExit);
+      window.removeEventListener("pagehide", flushOnExit);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      flushOnExit();
+    };
+  }, []);
 
   // Audio preview per scene
   const [playingSceneId, setPlayingSceneId] = useState(null);
@@ -274,86 +380,139 @@ export default function StoryVideoCreator() {
     }
   }, [isAnyModalOpen]);
 
-  // Explicitly Save Current Project to Shared Library (Synchronized across all Admins & Devices)
-  async function handleSaveProject() {
-    if (!hasProjectContent) {
-      alert("ખાલી પ્રોજેક્ટ સાચવી શકાતો નથી. કૃપા કરીને ઓછામાં ઓછો એક સીનમાં લખાણ અથવા ફોટો ઉમેરો.");
-      return;
+  // Auto-save Current Project to Shared Library (Synchronized across all Admins & Devices)
+  async function performProjectSave({ silent = true } = {}) {
+    const snap = latestSnapshotRef.current;
+    const canSave =
+      snap.hasProjectContent ||
+      Boolean(activeProjectIdRef.current && snap.title.trim().length > 0);
+
+    if (!canSave) {
+      return { success: false, skipped: true };
     }
 
-    try {
-      setToastMsg("પ્રોજેક્ટ સાચવાઈ રહ્યો છે... કૃપા કરીને થોડીવાર રાહ જુઓ.");
-      const res = await saveStoryProject({
-        id: activeProjectId,
-        title,
-        lang,
-        aspectRatio,
-        subtitlePos,
-        voice,
-        scenes,
-      });
-
-      if (res && res.success) {
-        if (res.id) {
-          setActiveProjectId(res.id);
-          try {
-            localStorage.setItem("story_creator_active_project_id", res.id);
-          } catch (e) {}
-        }
-        await refreshProjectsList();
-        if (res.syncedToCloud) {
-          setToastMsg(
-            `પ્રોજેક્ટ "${title || "વાર્તા"}" ક્લાઉડમાં સફળતાપૂર્વક સાચવવામાં આવ્યો છે! મોબાઇલ અને તમામ ડિવાઇસ પર દેખાશે.`
-          );
-        } else {
-          setToastMsg(
-            `પ્રોજેક્ટ લોકલ બ્રાઉઝરમાં સાચવવામાં આવ્યો છે (ક્લાઉડ સિન્ક પેન્ડિંગ).`
-          );
-        }
-      } else {
-        alert("પ્રોજેક્ટ સાચવવામાં ક્ષતિ આવી: " + (res?.message || "અજ્ઞાત ક્ષતિ"));
+    if (isAutoSavingRef.current) {
+      pendingAutoSaveRef.current = true;
+      if (inFlightSavePromiseRef.current) {
+        await inFlightSavePromiseRef.current;
       }
-    } catch (err) {
-      console.error("Save project failed:", err);
-      alert("પ્રોજેક્ટ સાચવવામાં ક્ષતિ આવી: " + err.message);
+      return { success: true, queued: true };
     }
+
+    const runSave = async () => {
+      isAutoSavingRef.current = true;
+      isDirtyRef.current = false;
+      setAutoSaveStatus("saving");
+
+      try {
+        const res = await saveStoryProject({
+          id: activeProjectIdRef.current,
+          title: snap.title,
+          lang: snap.lang,
+          aspectRatio: snap.aspectRatio,
+          subtitlePos: snap.subtitlePos,
+          voice: snap.voice,
+          scenes: snap.scenes,
+        });
+
+        if (res && res.success) {
+          if (res.id) {
+            activeProjectIdRef.current = res.id;
+            setActiveProjectId(res.id);
+            try {
+              localStorage.setItem("story_creator_active_project_id", res.id);
+            } catch (e) {}
+          }
+          setAutoSaveStatus(res.syncedToCloud ? "saved" : "local");
+          refreshProjectsList();
+          return res;
+        } else {
+          setAutoSaveStatus("error");
+          if (!silent) {
+            setToastMsg("પ્રોજેક્ટ સાચવવામાં ક્ષતિ આવી: " + (res?.message || "અજ્ઞાત ક્ષતિ"));
+          }
+          return res || { success: false };
+        }
+      } catch (err) {
+        console.error("Auto-save project failed:", err);
+        setAutoSaveStatus("error");
+        if (!silent) {
+          setToastMsg("પ્રોજેક્ટ સાચવવામાં ક્ષતિ આવી: " + err.message);
+        }
+        return { success: false, message: err.message };
+      } finally {
+        isAutoSavingRef.current = false;
+        inFlightSavePromiseRef.current = null;
+        if (pendingAutoSaveRef.current || isDirtyRef.current) {
+          pendingAutoSaveRef.current = false;
+          performProjectSave({ silent: true });
+        }
+      }
+    };
+
+    const promise = runSave();
+    inFlightSavePromiseRef.current = promise;
+    return promise;
   }
 
-  // Create New Project (resets to blank project WITHOUT duplicating existing project)
+  // Create New Project (auto-saves current project to My Projects, then resets to blank project)
   async function handleNewProject() {
     stopAudioPreview();
 
-    // If user has unsaved draft content in a fresh project (not already saved in library)
-    if (hasProjectContent && !activeProjectId) {
-      const wantSave = window.confirm(
-        "તમે નવા પ્રોજેક્ટમાં લખાણ લખેલું છે. શું તમે તેને સાચવવા માંગો છો?"
-      );
-      if (wantSave) {
-        await handleSaveProject();
-      }
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
     }
 
-    // Reset to clean, blank project (NEVER re-saves or duplicates an already saved project!)
+    if (inFlightSavePromiseRef.current) {
+      await inFlightSavePromiseRef.current;
+    }
+
+    const hadContent =
+      hasProjectContent || Boolean(activeProjectIdRef.current && title.trim().length > 0);
+    if (hadContent) {
+      await performProjectSave({ silent: true });
+    }
+
+    // Reset to clean, blank project without triggering an extra auto-save
+    suppressAutoSaveRef.current = true;
+    isDirtyRef.current = false;
+    pendingAutoSaveRef.current = false;
+    activeProjectIdRef.current = null;
     setActiveProjectId(null);
     try {
       localStorage.removeItem("story_creator_active_project_id");
     } catch (e) {}
     setTitle("");
     setScenes(INITIAL_SCENES);
+    setAutoSaveStatus("idle");
     await clearStoryDraft();
     await refreshProjectsList();
-    setToastMsg("નવો ખાલી પ્રોજેક્ટ શરૂ થયો છે.");
+    setToastMsg(
+      hadContent
+        ? "ચાલુ પ્રોજેક્ટ My Projects માં ઓટો-સેવ કરીને નવો ખાલી પ્રોજેક્ટ શરૂ થયો છે."
+        : "નવો ખાલી પ્રોજેક્ટ શરૂ થયો છે."
+    );
   }
 
   // Cancel Editing loaded project: resets cleanly and empties all boxes WITHOUT saving!
   async function handleCancelEdit() {
     stopAudioPreview();
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+    suppressAutoSaveRef.current = true;
+    isDirtyRef.current = false;
+    pendingAutoSaveRef.current = false;
+    activeProjectIdRef.current = null;
     setActiveProjectId(null);
     try {
       localStorage.removeItem("story_creator_active_project_id");
     } catch (e) {}
     setTitle("");
     setScenes(INITIAL_SCENES);
+    setAutoSaveStatus("idle");
     await clearStoryDraft();
     await refreshProjectsList();
     setToastMsg("એડિટિંગ રદ કર્યું. તમામ બોક્સ ખાલી થઈ ગયા છે.");
@@ -369,6 +528,14 @@ export default function StoryVideoCreator() {
   async function handleLoadProject(projectId) {
     const proj = await getStoryProject(projectId);
     if (proj) {
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+      suppressAutoSaveRef.current = true;
+      isDirtyRef.current = false;
+      pendingAutoSaveRef.current = false;
+      activeProjectIdRef.current = proj.id;
       setActiveProjectId(proj.id);
       try {
         localStorage.setItem("story_creator_active_project_id", proj.id);
@@ -379,6 +546,7 @@ export default function StoryVideoCreator() {
       setSubtitlePos(proj.subtitlePos);
       setVoice(proj.voice);
       setScenes(proj.scenes);
+      setAutoSaveStatus("saved");
       setShowProjectsModal(false);
       setToastMsg(`"${proj.title}" પ્રોજેક્ટ સફળતાપૂર્વક લોડ થઈ ગયો છે!`);
 
@@ -959,20 +1127,37 @@ export default function StoryVideoCreator() {
 
           {/* New Project & Project Library Actions */}
           <div className="story-studio-header-actions">
-            <button
-              type="button"
-              className={`studio-header-btn save-project ${!hasProjectContent ? "disabled" : ""}`}
-              onClick={handleSaveProject}
-              disabled={!hasProjectContent}
-              title={
-                !hasProjectContent
-                  ? "પ્રોજેક્ટ સાચવવા માટે ઓછામાં ઓછો એક સીનમાં લખાણ અથવા ફોટો ઉમેરો"
-                  : "ચાલુ પ્રોજેક્ટ તમામ એડમિન માટે સાચવો"
-              }
+            <div
+              className={`studio-autosave-pill status-${autoSaveStatus}`}
+              title="તમારું દરેક લખાણ અને ફોટો આપમેળે My Projects માં સાચવાઈ જાય છે"
             >
-              <Save size={18} />
-              <span>{activeProjectId ? "પ્રોજેક્ટ અપડેટ" : "પ્રોજેક્ટ સાચવો"}</span>
-            </button>
+              {autoSaveStatus === "saving" ? (
+                <>
+                  <Loader2 size={16} className="spin" />
+                  <span>ઓટો-સેવ થઈ રહ્યું છે...</span>
+                </>
+              ) : autoSaveStatus === "saved" ? (
+                <>
+                  <CheckCircle2 size={16} />
+                  <span>ઓટો-સેવ થયેલ</span>
+                </>
+              ) : autoSaveStatus === "local" ? (
+                <>
+                  <Check size={16} />
+                  <span>લોકલ ઓટો-સેવ</span>
+                </>
+              ) : autoSaveStatus === "error" ? (
+                <>
+                  <AlertCircle size={16} />
+                  <span>ઓટો-સેવ એરર</span>
+                </>
+              ) : (
+                <>
+                  <Check size={16} />
+                  <span>ઓટો-સેવ ચાલુ</span>
+                </>
+              )}
+            </div>
             {activeProjectId && (
               <button
                 type="button"
