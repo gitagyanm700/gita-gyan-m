@@ -133,16 +133,19 @@ function getTtsSynthesisParams(text, lang = "gu", customRate = null, voice = "ma
 
   const voiceLang = VOICE_MAP[lang] ? lang : "gu";
   const voiceGender = normalizeVoiceGender(voice);
-  const baseGender = voiceGender === "female" || voiceGender === "baby_girl" ? "female" : "male";
+  const baseGender =
+    voiceGender === "female" || voiceGender === "baby_girl" || voiceGender === "baby_boy"
+      ? "female"
+      : "male";
   const selectedVoice =
     (VOICE_MAP[voiceLang] && VOICE_MAP[voiceLang][baseGender]) ||
     VOICE_MAP[voiceLang].male;
 
   let pitch = lang === "sa" ? "-1Hz" : "+0Hz";
   if (voiceGender === "baby_girl") {
-    pitch = "+34Hz";
+    pitch = "+52Hz";
   } else if (voiceGender === "baby_boy") {
-    pitch = "+42Hz";
+    pitch = "+22Hz";
   }
 
   const prosodyOptions = {
