@@ -134,6 +134,8 @@ let isTtsLocalDead = false;
  */
 function normalizeVoiceGender(voice) {
   const v = String(voice || "").toLowerCase();
+  if (v === "baby_girl" || v === "babygirl") return "baby_girl";
+  if (v === "baby_boy" || v === "babyboy") return "baby_boy";
   if (v === "female" || v.includes("dhwani") || v.includes("swara") || v.includes("neerja")) {
     return "female";
   }

@@ -95,6 +95,8 @@ function formatSanskritForSpeech(shlokObj) {
 
 function normalizeVoiceGender(voice) {
   const v = String(voice || "").toLowerCase();
+  if (v === "baby_girl" || v === "babygirl") return "baby_girl";
+  if (v === "baby_boy" || v === "babyboy") return "baby_boy";
   if (v === "female" || v.includes("dhwani") || v.includes("swara") || v.includes("neerja")) {
     return "female";
   }
@@ -131,12 +133,21 @@ function getTtsSynthesisParams(text, lang = "gu", customRate = null, voice = "ma
 
   const voiceLang = VOICE_MAP[lang] ? lang : "gu";
   const voiceGender = normalizeVoiceGender(voice);
+  const baseGender = voiceGender === "female" || voiceGender === "baby_girl" ? "female" : "male";
   const selectedVoice =
-    (VOICE_MAP[voiceLang] && VOICE_MAP[voiceLang][voiceGender]) ||
+    (VOICE_MAP[voiceLang] && VOICE_MAP[voiceLang][baseGender]) ||
     VOICE_MAP[voiceLang].male;
+
+  let pitch = lang === "sa" ? "-1Hz" : "+0Hz";
+  if (voiceGender === "baby_girl") {
+    pitch = "+34Hz";
+  } else if (voiceGender === "baby_boy") {
+    pitch = "+42Hz";
+  }
+
   const prosodyOptions = {
     rate: customRate !== null && customRate !== undefined ? customRate : lang === "sa" ? "+0%" : "+6%",
-    pitch: lang === "sa" ? "-1Hz" : "+0Hz",
+    pitch,
   };
 
   const cacheKey = crypto

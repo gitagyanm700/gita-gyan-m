@@ -163,7 +163,11 @@ export default function StoryVideoCreator() {
         if (draft.subtitlePos) setSubtitlePos(draft.subtitlePos);
         if (draft.voice) {
           const dv = String(draft.voice).toLowerCase();
-          setVoice(dv === "female" || dv.includes("dhwani") || dv.includes("swara") || dv.includes("neerja") ? "female" : "male");
+          if (dv === "baby_girl" || dv === "baby_boy") {
+            setVoice(dv);
+          } else {
+            setVoice(dv === "female" || dv.includes("dhwani") || dv.includes("swara") || dv.includes("neerja") ? "female" : "male");
+          }
         }
         if (Array.isArray(draft.scenes) && draft.scenes.length > 0) {
           setScenes(draft.scenes);
@@ -548,7 +552,11 @@ export default function StoryVideoCreator() {
       setAspectRatio(proj.aspectRatio);
       setSubtitlePos(proj.subtitlePos);
       const pv = String(proj.voice || "").toLowerCase();
-      setVoice(pv === "female" || pv.includes("dhwani") || pv.includes("swara") || pv.includes("neerja") ? "female" : "male");
+      if (pv === "baby_girl" || pv === "baby_boy") {
+        setVoice(pv);
+      } else {
+        setVoice(pv === "female" || pv.includes("dhwani") || pv.includes("swara") || pv.includes("neerja") ? "female" : "male");
+      }
       setScenes(proj.scenes);
       setAutoSaveStatus("saved");
       setShowProjectsModal(false);
@@ -1243,6 +1251,8 @@ export default function StoryVideoCreator() {
               >
                 <option value="male">પુરુષ અવાજ (Male Voice - Deep & Divine)</option>
                 <option value="female">સ્ત્રી અવાજ (Female Voice - Sweet & Clear)</option>
+                <option value="baby_girl">નાની બાળકી (Cute Baby Girl Voice)</option>
+                <option value="baby_boy">નાનો બાળક (Cute Baby Boy Voice)</option>
               </select>
             </div>
 
