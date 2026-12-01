@@ -138,11 +138,14 @@ export default function ShlokVideoGeneratorModal({ shlok, onClose }) {
       saBuf,
       trBuf,
       msgBuf,
+      hookBuf,
+      outroBuf,
       bgmBuf,
       totalDuration: dur,
       tIntroEnd,
       tScene2Start,
       tScene3Start,
+      tScene3End,
       renderFrame,
       canvas: offCanvas,
     } = rendererRef.current;
@@ -163,6 +166,17 @@ export default function ShlokVideoGeneratorModal({ shlok, onClose }) {
       bgmSrc.connect(audioCtx.destination);
       bgmSrc.start(now, Math.max(0, fromTime));
       sources.push(bgmSrc);
+    }
+
+    // Schedule spoken Hook Question audio
+    if (hookBuf && fromTime < tIntroEnd) {
+      const hookSrc = audioCtx.createBufferSource();
+      hookSrc.buffer = hookBuf;
+      hookSrc.connect(audioCtx.destination);
+      const hookOffset = Math.max(0, fromTime - 0.05);
+      const hookStartDelay = Math.max(0, 0.05 - fromTime);
+      hookSrc.start(now + hookStartDelay, hookOffset);
+      sources.push(hookSrc);
     }
 
     // Schedule Sanskrit Shloka audio
@@ -188,7 +202,7 @@ export default function ShlokVideoGeneratorModal({ shlok, onClose }) {
     }
 
     // Schedule Message audio
-    if (fromTime < dur) {
+    if (fromTime < tScene3End) {
       const msgSrc = audioCtx.createBufferSource();
       msgSrc.buffer = msgBuf;
       msgSrc.connect(audioCtx.destination);
@@ -196,6 +210,17 @@ export default function ShlokVideoGeneratorModal({ shlok, onClose }) {
       const msgStartDelay = Math.max(0, tScene3Start - fromTime);
       msgSrc.start(now + msgStartDelay, msgOffset);
       sources.push(msgSrc);
+    }
+
+    // Schedule spoken Outro CTA audio
+    if (outroBuf && fromTime < dur) {
+      const outroSrc = audioCtx.createBufferSource();
+      outroSrc.buffer = outroBuf;
+      outroSrc.connect(audioCtx.destination);
+      const outroOffset = Math.max(0, fromTime - tScene3End);
+      const outroStartDelay = Math.max(0, tScene3End - fromTime);
+      outroSrc.start(now + outroStartDelay, outroOffset);
+      sources.push(outroSrc);
     }
 
     audioSourcesRef.current = sources;

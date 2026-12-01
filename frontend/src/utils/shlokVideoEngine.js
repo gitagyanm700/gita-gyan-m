@@ -15,6 +15,7 @@
 
 import { getValidToken } from "./authHelper.js";
 import { fixVideoDuration } from "./videoDurationFixer.js";
+import { fetchSceneAudio } from "./storyVideoEngine.js";
 
 // Pure 9:16 Vertical 3D Mythological Master Scenes (10 Unique Proper Scenes - Zero Duplicates)
 export const SCENE_IMAGES = {
@@ -639,110 +640,466 @@ function createSilentBuffer(audioCtx, durationSec = 5) {
 }
 
 /**
- * Generate a shloka-aware 2.6-second Viral Hook for Reels / Shorts retention
+ * Strip emojis/symbols so TTS speaks clean natural sentences
+ */
+function cleanTextForTts(str) {
+  if (!str) return "";
+  return String(str)
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, " ")
+    .replace(/[•|॥।]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Generate a shloka-specific Viral Hook Question across 15+ life themes
+ * Never hardcodes "1 શ્લોક" — always uses exact Chapter & Shlok number.
  */
 function getShlokViralHook(shlok, lang, chNum, sNum) {
   const textBlob = cleanHtmlText(
-    `${shlok.message || ""} ${shlok.messageHi || ""} ${shlok.messageEn || ""} ${shlok.translation || ""}`
+    `${shlok.message || ""} ${shlok.messageHi || ""} ${shlok.messageEn || ""} ${shlok.translation || ""} ${shlok.translationHi || ""} ${shlok.translationEn || ""}`
   ).toLowerCase();
 
+  const themeRules = [
+    { key: "anger", re: /ક્રોધ|ગુસ્સો|क्रोध|गुस्सा|anger|wrath|rage/ },
+    { key: "soul_death", re: /આત્મા|મૃત્યુ|દેહ|શરીર|અમર|आत्मा|मृत्यु|शरीर|soul|death|immortal|body/ },
+    { key: "karma", re: /કર્મ|ફળ|ફરજ|કાર્ય|નિષ્કામ|कर्म|फल|कर्तव्य|karma|duty|action|work|result/ },
+    { key: "mind", re: /મન|ચંચળ|વિચાર|શાંત|શાંતિ|मन|चंचल|शांत|शांति|mind|restless|peace|overthink/ },
+    { key: "fear_grief", re: /દુઃખ|ભય|ડર|શોક|ચિંતા|રોવું|दुःख|भय|डर|शोक|चिंता|grief|fear|sorrow|anxiety/ },
+    { key: "focus_discipline", re: /અભ્યાસ|એકાગ્રતા|સંયમ|ઇન્દ્રિય|ધ્યાન|योग|अभ्यास|संयम|इन्द्रिय|focus|discipline|meditat|senses/ },
+    { key: "ego_pride", re: /અહંકાર|અભિમાન|ઘમંડ|अहंकार|अभिमान|ego|pride|arrogance/ },
+    { key: "desire_greed", re: /કામ|લોભ|લાલચ|ઇચ્છા|વાસના|काम|लोभ|लालच|इच्छा|desire|greed|lust|craving/ },
+    { key: "confusion_decision", re: /ધર્મ|અધર્મ|નિર્ણય|મૂંઝવણ|સંશય|શંકા|धर्म|निर्णय|संशय|doubt|confusion|decision|dharma/ },
+    { key: "equality_balance", re: /સુખ|દુઃખ|હાર|જીત|સમતા|લાભ|હાનિ|सुख|हार|जीत|समता|success|failure|balance|equanimity/ },
+    { key: "bhakti_faith", re: /ભક્તિ|શરણ|શ્રદ્ધા|વિશ્વાસ|પ્રેમ|भक्ति|शरण|श्रद्धा|विश्वास|bhakti|devotion|faith|surrender/ },
+    { key: "war_courage", re: /યુદ્ધ|વીરતા|શૂરવીર|કાયરતા|ક્ષત્રિય|લડાઈ|युद्ध|वीर|कायर|battle|courage|warrior|fight/ },
+    { key: "knowledge_truth", re: /જ્ઞાન|સત્ય|અજ્ઞાન|બુદ્ધિ|વિવેક|ज्ञान|सत्य|बुद्धि|wisdom|knowledge|truth|intellect/ },
+    { key: "detachment", re: /આસક્તિ|મોહ|ત્યાગ|વૈરાગ્ય|आसक्ति|मोह|त्याग|वैराग्य|attachment|detachment|renunciation/ },
+    { key: "speech_food_nature", re: /વાણી|આહાર|સત્વ|રજસ|તમસ|ગુણ|वाणी|आहार|सत्व|गुण|speech|food|nature|guna/ },
+  ];
+
   let theme = "wisdom";
-  if (/મન|શાંત|ક્રોધ|ચિંતા|mind|peace|anger|calm|मन|शांत|क्रोध/.test(textBlob)) {
-    theme = "mind";
-  } else if (/કર્મ|ફળ|ફરજ|કાર્ય|karma|duty|action|work|फल|कर्म|कर्तव्य/.test(textBlob)) {
-    theme = "karma";
-  } else if (/દુઃખ|ભય|શોક|હાર|ચિંતા|grief|fear|sorrow|दुःख|भय|शोक/.test(textBlob)) {
-    theme = "courage";
-  } else if (/ભક્તિ|શરણ|પ્રેમ|ઈશ્વર|bhakti|devotion|surrender|भक्ति|शरण|प्रेम/.test(textBlob)) {
-    theme = "devotion";
+  for (const rule of themeRules) {
+    if (rule.re.test(textBlob)) {
+      theme = rule.key;
+      break;
+    }
   }
 
-  const hooks = {
+  const pickIdx = (chNum * 31 + sNum * 17) >>> 0;
+
+  const pools = {
     gu: {
-      mind: {
-        headline: "મન સતત અશાંત રહે છે?",
-        subline: "શ્રીકૃષ્ણનો આ 1 શ્લોક મનને શાંત કરશે ✨",
-        watchPrompt: "👇 અંત સુધી જોજો • જીવન સંદેશ ખાસ છે",
-      },
-      karma: {
-        headline: "મહેનત છતાં ફળ નથી મળતું?",
-        subline: "ગીતાનો આ નિયમ જીવન બદલી નાખશે ✨",
-        watchPrompt: "👇 અંત સુધી જોજો • જીવન સંદેશ ખાસ છે",
-      },
-      courage: {
-        headline: "જીવનમાં હાર માની લીધી છે?",
-        subline: "અર્જુનને શ્રીકૃષ્ણે આપેલો સૌથી મોટો જવાબ ✨",
-        watchPrompt: "👇 અંત સુધી જોજો • જીવન સંદેશ ખાસ છે",
-      },
-      devotion: {
-        headline: "સાચો રસ્તો નથી દેખાતો?",
-        subline: "ભગવાન શ્રીકૃષ્ણનો દિવ્ય માર્ગદર્શન સંદેશ ✨",
-        watchPrompt: "👇 અંત સુધી જોજો • જીવન સંદેશ ખાસ છે",
-      },
-      wisdom: {
-        headline: "આ 1 શ્લોક વિચારસરણી બદલી નાખશે!",
-        subline: `શ્રીમદ્ભગવદ્ગીતા • અધ્યાય ${chNum}, શ્લોક ${sNum} ✨`,
-        watchPrompt: "👇 અંત સુધી જોજો • જીવન સંદેશ ખાસ છે",
-      },
+      anger: [
+        "નાની વાતમાં ગુસ્સો આવી જાય છે?",
+        "ક્રોધને કારણે બનેલા કામ બગડે છે?",
+        "ગુસ્સા પર કાબૂ કેવી રીતે મેળવવો?",
+        "ક્રોધ માણસની બુદ્ધિ કેમ નાશ કરે છે?",
+      ],
+      soul_death: [
+        "શું મૃત્યુ પછી બધું જ ખતમ થઈ જાય છે?",
+        "આત્મા અને શરીરનું સાચું રહસ્ય શું છે?",
+        "ખોવાનો ડર કેમ સતાવે છે?",
+        "શરીર નાશવંત છે, તો અમર શું છે?",
+      ],
+      karma: [
+        "મહેનત કરવા છતાં ફળ નથી મળતું?",
+        "કામ કરતી વખતે પરિણામની ચિંતા થાય છે?",
+        "સાચું કર્મ કોને કહેવાય?",
+        "ફળની અપેક્ષા વગર કામ કેવી રીતે કરવું?",
+      ],
+      mind: [
+        "મન સતત અશાંત અને ભટકતું રહે છે?",
+        "વધુ પડતા વિચારોથી થાકી ગયા છો?",
+        "ચંચળ મનને શાંત કરવાનો રસ્તો શું છે?",
+        "મન તમારો મિત્ર છે કે દુશ્મન?",
+      ],
+      fear_grief: [
+        "જીવનમાં દુઃખ અને ડર સતાવે છે?",
+        "મુશ્કેલ સમયમાં હાર માની લીધી છે?",
+        "ચિંતામાંથી બહાર આવવાનો સાચો ઉપાય શું?",
+        "જ્યારે કોઈ રસ્તો ન દેખાય ત્યારે શું કરવું?",
+      ],
+      focus_discipline: [
+        "કામમાં ધ્યાન કેમ લાગતું નથી?",
+        "ઇન્દ્રિયો અને આદતો પર કાબૂ કેમ રાખવો?",
+        "સતત અભ્યાસથી શું અશક્ય પણ શક્ય બને?",
+        "એકાગ્રતા વધારવાનો ગીતાનો ઉપાય શું છે?",
+      ],
+      ego_pride: [
+        "શું અહંકાર તમારી પ્રગતિ રોકી રહ્યો છે?",
+        "સફળતા મળ્યા પછી અભિમાન કેમ ન કરવું?",
+        "'હું કરું છું' એ ભાવ કેમ દુઃખ આપે છે?",
+        "નમ્રતા અને અહંકાર વચ્ચે શું તફાવત છે?",
+      ],
+      desire_greed: [
+        "ઇચ્છાઓ ક્યારેય પૂરી કેમ નથી થતી?",
+        "લોભ અને મોહ માણસને કેમ ફસાવે છે?",
+        "વધુ મેળવવાની દોડમાં શાંતિ ખોવાઈ ગઈ છે?",
+        "સાચો સંતોષ જીવનમાં ક્યારે મળે છે?",
+      ],
+      confusion_decision: [
+        "જીવનમાં સાચો નિર્ણય લેતા મૂંઝાઈ જાઓ છો?",
+        "ધર્મ અને અધર્મ વચ્ચે ફરક કેમ સમજવો?",
+        "મનમાં શંકા હોય ત્યારે શું કરવું જોઈએ?",
+        "દુવિધામાંથી બહાર આવવાનો માર્ગ કયો છે?",
+      ],
+      equality_balance: [
+        "સુખમાં છકી જાઓ છો અને દુઃખમાં તૂટી જાઓ છો?",
+        "હાર અને જીત બંનેમાં શાંત કેમ રહેવું?",
+        "જીવનના ઉતાર-ચઢાવમાં સંતુલન કેમ રાખવું?",
+        "સાચી સ્થિતપ્રજ્ઞ અવસ્થા કોને કહેવાય?",
+      ],
+      bhakti_faith: [
+        "શું મુશ્કેલ સમયે ભગવાન સાથે હોય છે?",
+        "સાચી શ્રદ્ધા અને ભક્તિ કોને કહેવાય?",
+        "બધું જ ઈશ્વર પર છોડી દેવાથી શું થાય?",
+        "ભગવાનની કૃપા મેળવવાનો સરળ માર્ગ શું છે?",
+      ],
+      war_courage: [
+        "જવાબદારીથી ભાગવાનું મન થાય છે?",
+        "જીવનની લડાઈમાં હિંમત કેવી રીતે રાખવી?",
+        "ડર છોડીને આગળ વધવાનો સમય ક્યારે આવે?",
+        "સાચા યોદ્ધાની ઓળખ શું હોય છે?",
+      ],
+      knowledge_truth: [
+        "સાચા જ્ઞાન અને અજ્ઞાન વચ્ચે શું ફરક છે?",
+        "જીવનનું સૌથી મોટું સત્ય શું છે?",
+        "બુદ્ધિથી સાચો માર્ગ કેવી રીતે ઓળખવો?",
+        "અંધકારમાંથી પ્રકાશ તરફ કેમ જવું?",
+      ],
+      detachment: [
+        "કોઈ વ્યક્તિ કે વસ્તુનો મોહ દુઃખ આપે છે?",
+        "સંબંધો નિભાવતા છતાં અનાસક્ત કેમ રહેવું?",
+        "ત્યાગનો સાચો અર્થ શું થાય છે?",
+        "મોહ છૂટે ત્યારે જીવનમાં શું બદલાય છે?",
+      ],
+      speech_food_nature: [
+        "તમારી વાણી અને સ્વભાવ તમારું ભાગ્ય બનાવે છે?",
+        "સાત્વિક જીવનશૈલી કેવી રીતે અપનાવવી?",
+        "આપણો સ્વભાવ ત્રણ ગુણોથી કેમ ચાલે છે?",
+        "બોલતા પહેલા શું વિચારવું જોઈએ?",
+      ],
+      wisdom: [
+        `અધ્યાય ${chNum}, શ્લોક ${sNum} માં શું ખાસ રહસ્ય છે?`,
+        "આજની ભાગદોડમાં ગીતાનો આ ઉપદેશ કેમ જરૂરી છે?",
+        "શ્રીકૃષ્ણે અર્જુનને અહીં કઈ મોટી વાત સમજાવી?",
+        "તમારા જીવનની સમસ્યાનો જવાબ આ શ્લોકમાં છે!",
+      ],
     },
     hi: {
-      mind: {
-        headline: "मन बार-बार अशांत होता है?",
-        subline: "श्रीकृष्ण का यह 1 श्लोक शांति देगा ✨",
-        watchPrompt: "👇 अंत तक देखें • जीवन संदेश खास है",
-      },
-      karma: {
-        headline: "मेहनत के बाद भी फल नहीं मिलता?",
-        subline: "गीता का यह नियम जीवन बदल देगा ✨",
-        watchPrompt: "👇 अंत तक देखें • जीवन संदेश खास है",
-      },
-      courage: {
-        headline: "जीवन में हार मान ली है?",
-        subline: "अर्जुन को श्रीकृष्ण का सबसे बड़ा उत्तर ✨",
-        watchPrompt: "👇 अंत तक देखें • जीवन संदेश खास है",
-      },
-      devotion: {
-        headline: "सही रास्ता नहीं दिख रहा है?",
-        subline: "भगवान श्रीकृष्ण का दिव्य संदेश ✨",
-        watchPrompt: "👇 अंत तक देखें • जीवन संदेश खास है",
-      },
-      wisdom: {
-        headline: "यह 1 श्लोक आपकी सोच बदल देगा!",
-        subline: `श्रीमद्भगवद्गीता • अध्याय ${chNum}, श्लोक ${sNum} ✨`,
-        watchPrompt: "👇 अंत तक देखें • जीवन संदेश खास है",
-      },
+      anger: [
+        "छोटी-छोटी बात पर गुस्सा आ जाता है?",
+        "क्रोध से बने-बनाए काम बिगड़ जाते हैं?",
+        "गुस्से पर काबू कैसे पाएं?",
+        "क्रोध मनुष्य की बुद्धि का नाश कैसे करता है?",
+      ],
+      soul_death: [
+        "क्या मृत्यु के बाद सब कुछ खत्म हो जाता है?",
+        "आत्मा और शरीर का असली सच क्या है?",
+        "खोने का डर बार-बार क्यों सताता है?",
+        "शरीर नश्वर है, तो अमर क्या है?",
+      ],
+      karma: [
+        "मेहनत के बाद भी फल नहीं मिलता?",
+        "काम करते समय परिणाम की चिंता सताती है?",
+        "सच्चा कर्म किसे कहते हैं?",
+        "बिना फल की इच्छा के काम कैसे करें?",
+      ],
+      mind: [
+        "मन बार-बार अशांत और भटकता रहता है?",
+        "ज्यादा सोचने से थक गए हैं?",
+        "चंचल मन को शांत करने का उपाय क्या है?",
+        "मन आपका मित्र है या शत्रु?",
+      ],
+      fear_grief: [
+        "जीवन में दुख और डर सता रहा है?",
+        "मुश्किल समय में हार मान ली है?",
+        "चिंता से बाहर आने का सही रास्ता क्या है?",
+        "जब कोई रास्ता न दिखे तो क्या करें?",
+      ],
+      focus_discipline: [
+        "काम में ध्यान क्यों नहीं लगता?",
+        "इंद्रियों और आदतों पर काबू कैसे रखें?",
+        "निरंतर अभ्यास से क्या असंभव भी संभव है?",
+        "एकाग्रता बढ़ाने का गीता का उपाय क्या है?",
+      ],
+      ego_pride: [
+        "क्या अहंकार आपकी तरक्की रोक रहा है?",
+        "सफलता के बाद अभिमान क्यों नहीं करना चाहिए?",
+        "'मैं करता हूँ' यह भाव दुख क्यों देता है?",
+        "विनम्रता और अहंकार में क्या अंतर है?",
+      ],
+      desire_greed: [
+        "इच्छाएं कभी पूरी क्यों नहीं होतीं?",
+        "लोभ और मोह इंसान को कैसे फंसाते हैं?",
+        "ज्यादा पाने की दौड़ में शांति खो गई है?",
+        "जीवन में सच्चा संतोष कब मिलता है?",
+      ],
+      confusion_decision: [
+        "जीवन में सही निर्णय लेने में उलझन होती है?",
+        "धर्म और अधर्म में अंतर कैसे समझें?",
+        "मन में संशय हो तो क्या करना चाहिए?",
+        "दुविधा से बाहर निकलने का मार्ग क्या है?",
+      ],
+      equality_balance: [
+        "सुख में अहंकार और दुख में टूट जाते हैं?",
+        "हार और जीत दोनों में शांत कैसे रहें?",
+        "जीवन के उतार-चढ़ाव में संतुलन कैसे रखें?",
+        "सच्चा स्थितप्रज्ञ किसे कहते हैं?",
+      ],
+      bhakti_faith: [
+        "क्या कठिन समय में ईश्वर साथ होते हैं?",
+        "सच्ची श्रद्धा और भक्ति किसे कहते हैं?",
+        "सब कुछ ईश्वर पर छोड़ देने से क्या होता है?",
+        "भगवान की कृपा पाने का सरल मार्ग क्या है?",
+      ],
+      war_courage: [
+        "जिम्मेदारियों से भागने का मन करता है?",
+        "जीवन की लड़ाई में हिम्मत कैसे रखें?",
+        "डर छोड़कर आगे बढ़ने का समय कब आता है?",
+        "सच्चे योद्धा की पहचान क्या होती है?",
+      ],
+      knowledge_truth: [
+        "सच्चे ज्ञान और अज्ञान में क्या अंतर है?",
+        "जीवन का सबसे बड़ा सत्य क्या है?",
+        "बुद्धि से सही मार्ग कैसे पहचानें?",
+        "अंधकार से प्रकाश की ओर कैसे बढ़ें?",
+      ],
+      detachment: [
+        "क्या किसी व्यक्ति या वस्तु का मोह दुख देता है?",
+        "रिश्ते निभाते हुए भी अनासक्त कैसे रहें?",
+        "त्याग का असली अर्थ क्या होता है?",
+        "मोह छूटने पर जीवन में क्या बदलता है?",
+      ],
+      speech_food_nature: [
+        "क्या आपकी वाणी और स्वभाव आपका भाग्य बनाते हैं?",
+        "सात्विक जीवनशैली कैसे अपनाएं?",
+        "हमारा स्वभाव तीन गुणों से कैसे चलता है?",
+        "बोलने से पहले क्या सोचना चाहिए?",
+      ],
+      wisdom: [
+        `अध्याय ${chNum}, श्लोक ${sNum} में क्या खास रहस्य है?`,
+        "आज की भागदौड़ में गीता का यह उपदेश क्यों जरूरी है?",
+        "श्रीकृष्ण ने अर्जुन को यहां कौन-सी बड़ी बात समझाई?",
+        "आपके जीवन की समस्या का उत्तर इस श्लोक में है!",
+      ],
     },
     en: {
-      mind: {
-        headline: "Can't Stop Overthinking?",
-        subline: "This 1 Gita Verse Brings Instant Peace ✨",
-        watchPrompt: "👇 Watch Till End for Life Lesson",
-      },
-      karma: {
-        headline: "Working Hard Without Results?",
-        subline: "Krishna's Golden Rule Will Change Your Life ✨",
-        watchPrompt: "👇 Watch Till End for Life Lesson",
-      },
-      courage: {
-        headline: "Feeling Lost or Ready to Quit?",
-        subline: "Krishna's Most Powerful Answer to Arjuna ✨",
-        watchPrompt: "👇 Watch Till End for Life Lesson",
-      },
-      devotion: {
-        headline: "Searching for True Direction?",
-        subline: "A Divine Message from Lord Krishna ✨",
-        watchPrompt: "👇 Watch Till End for Life Lesson",
-      },
-      wisdom: {
-        headline: "This 1 Shloka Will Shift Your Mindset!",
-        subline: `Bhagavad Gita • Chapter ${chNum}, Verse ${sNum} ✨`,
-        watchPrompt: "👇 Watch Till End for Life Lesson",
-      },
+      anger: [
+        "Do small things trigger your anger easily?",
+        "Does anger ruin the things you worked hard for?",
+        "How can you truly master your anger?",
+        "Why does anger cloud our wisdom?",
+      ],
+      soul_death: [
+        "Does everything really end after death?",
+        "What is the truth about soul and body?",
+        "Why do we fear losing what we love?",
+        "If the body is temporary, what is eternal?",
+      ],
+      karma: [
+        "Working hard without seeing results?",
+        "Does worrying about outcomes drain your energy?",
+        "What does true Karma really mean?",
+        "How to work with full focus and zero anxiety?",
+      ],
+      mind: [
+        "Is your mind constantly restless and overthinking?",
+        "Tired of endless thoughts stealing your peace?",
+        "How do you calm an uncontrollable mind?",
+        "Is your mind your best friend or your enemy?",
+      ],
+      fear_grief: [
+        "Feeling overwhelmed by fear or sadness?",
+        "Ready to give up during a tough phase?",
+        "How do you rise above worry and grief?",
+        "What should you do when no path seems clear?",
+      ],
+      focus_discipline: [
+        "Struggling to stay focused on your goals?",
+        "How to gain control over habits and senses?",
+        "Can steady practice make the impossible possible?",
+        "What is Krishna's secret to unshakable focus?",
+      ],
+      ego_pride: [
+        "Is quiet ego holding back your growth?",
+        "Why does pride lead to downfall?",
+        "Why does 'I did this' bring hidden stress?",
+        "What separates true humility from ego?",
+      ],
+      desire_greed: [
+        "Why do desires never feel satisfied?",
+        "How do greed and craving trap the mind?",
+        "Lost your peace chasing more and more?",
+        "When does true contentment enter life?",
+      ],
+      confusion_decision: [
+        "Stuck in confusion over a big life decision?",
+        "How do you tell right from wrong clearly?",
+        "What to do when doubt clouds your heart?",
+        "How to step out of overthinking and decide?",
+      ],
+      equality_balance: [
+        "Too excited in success, broken in failure?",
+        "How to stay calm in both victory and defeat?",
+        "How to keep balance through life's ups and downs?",
+        "What does true inner stability look like?",
+      ],
+      bhakti_faith: [
+        "Does God truly walk with us in hard times?",
+        "What is the real meaning of faith and devotion?",
+        "What changes when you surrender your worries?",
+        "What is the simplest path to divine grace?",
+      ],
+      war_courage: [
+        "Tempted to run away from your duty?",
+        "How do you stay brave in life's battles?",
+        "When is it time to drop fear and act?",
+        "What defines a true spiritual warrior?",
+      ],
+      knowledge_truth: [
+        "What is the difference between knowledge and wisdom?",
+        "What is the highest truth of human life?",
+        "How to recognize the right path with clarity?",
+        "How to move from confusion to inner light?",
+      ],
+      detachment: [
+        "Does attachment to someone cause you pain?",
+        "How to love deeply without painful clinging?",
+        "What is the true meaning of letting go?",
+        "How does life transform when attachment fades?",
+      ],
+      speech_food_nature: [
+        "Do your words and habits shape your destiny?",
+        "How do you build a peaceful, sattvic lifestyle?",
+        "Why do three gunas drive our daily nature?",
+        "What should you remember before you speak?",
+      ],
+      wisdom: [
+        `What hidden wisdom lies in Chapter ${chNum}, Verse ${sNum}?`,
+        "Why does this Gita verse matter even today?",
+        "What deep truth did Krishna reveal to Arjuna here?",
+        "The answer to your life question is in this verse!",
+      ],
     },
   };
 
-  const langSet = hooks[lang] || hooks.gu;
-  return langSet[theme] || langSet.wisdom;
+  const langPools = pools[lang] || pools.gu;
+  const variants = langPools[theme] || langPools.wisdom;
+  const headline = variants[pickIdx % variants.length];
+
+  const sublineByLang = {
+    gu: `શ્રીમદ્ભગવદ્ગીતા • અધ્યાય ${chNum}, શ્લોક ${sNum} નો દિવ્ય ઉત્તર`,
+    hi: `श्रीमद्भगवद्गीता • अध्याय ${chNum}, श्लोक ${sNum} का दिव्य उत्तर`,
+    en: `Bhagavad Gita • Chapter ${chNum}, Verse ${sNum} Answer`,
+  };
+  const watchByLang = {
+    gu: "👇 અંત સુધી જોજો • જીવન સંદેશ ખાસ છે",
+    hi: "👇 अंत तक देखें • जीवन संदेश खास है",
+    en: "👇 Watch Till End for Life Lesson",
+  };
+
+  return {
+    headline,
+    subline: sublineByLang[lang] || sublineByLang.gu,
+    watchPrompt: watchByLang[lang] || watchByLang.gu,
+  };
+}
+
+/**
+ * Pick a varied Engagement CTA for the Outro so every video feels fresh
+ */
+function getVariedOutroCTA(lang, chNum, sNum) {
+  const idxSeed = (chNum * 13 + sNum * 7 + Math.floor(Date.now() / 1000)) >>> 0;
+
+  const ctas = {
+    gu: [
+      {
+        comment: "🙏 કોમેન્ટમાં 'જય શ્રી કૃષ્ણ' લખો",
+        speech: "કોમેન્ટમાં જય શ્રી કૃષ્ણ જરૂર લખો.",
+      },
+      {
+        comment: "✨ કોમેન્ટમાં 'રાધે રાધે' લખો",
+        speech: "કોમેન્ટમાં રાધે રાધે જરૂર લખો.",
+      },
+      {
+        comment: "🌿 કોમેન્ટમાં 'હરે કૃષ્ણ' લખો",
+        speech: "કોમેન્ટમાં હરે કૃષ્ણ જરૂર લખો.",
+      },
+      {
+        comment: "🙌 કોમેન્ટમાં 'ૐ નમો ભગવતે વાસુદેવાય' લખો",
+        speech: "કોમેન્ટમાં ૐ નમો ભગવતે વાસુદેવાય લખો.",
+      },
+      {
+        comment: "💬 તમને આ શ્લોક કેવો લાગ્યો? કોમેન્ટમાં જણાવો",
+        speech: "તમને આ શ્લોક કેવો લાગ્યો તે કોમેન્ટમાં જણાવો.",
+      },
+      {
+        comment: "💡 આ શ્લોકમાંથી શું શીખ્યા? કોમેન્ટમાં લખો",
+        speech: "આ શ્લોકમાંથી તમે શું શીખ્યા તે કોમેન્ટમાં લખો.",
+      },
+      {
+        comment: "🔥 વાત ગમી હોય તો કોમેન્ટમાં 'સત્ય છે' લખો",
+        speech: "વાત ગમી હોય તો કોમેન્ટમાં સત્ય છે જરૂર લખો.",
+      },
+      {
+        comment: "❤️ આ ઉપદેશ કોને મોકલશો? કોમેન્ટમાં ટેગ કરો",
+        speech: "આ ઉપદેશ તમારા મિત્રને શેર કરો અને કોમેન્ટ કરો.",
+      },
+    ],
+    hi: [
+      {
+        comment: "🙏 कमेंट में 'जय श्री कृष्ण' लिखें",
+        speech: "कमेंट में जय श्री कृष्ण जरूर लिखें.",
+      },
+      {
+        comment: "✨ कमेंट में 'राधे राधे' लिखें",
+        speech: "कमेंट में राधे राधे जरूर लिखें.",
+      },
+      {
+        comment: "🌿 कमेंट में 'हरे कृष्ण' लिखें",
+        speech: "कमेंट में हरे कृष्ण जरूर लिखें.",
+      },
+      {
+        comment: "🙌 कमेंट में 'ॐ नमो भगवते वासुदेवाय' लिखें",
+        speech: "कमेंट में ॐ नमो भगवते वासुदेवाय लिखें.",
+      },
+      {
+        comment: "💬 आपको यह श्लोक कैसा लगा? कमेंट में बताएं",
+        speech: "आपको यह श्लोक कैसा लगा कमेंट में बताएं.",
+      },
+      {
+        comment: "💡 इस श्लोक से क्या सीखा? कमेंट में लिखें",
+        speech: "इस श्लोक से आपने क्या सीखा कमेंट में लिखें.",
+      },
+    ],
+    en: [
+      {
+        comment: "🙏 Comment 'Jai Shri Krishna' below",
+        speech: "Comment Jai Shri Krishna below.",
+      },
+      {
+        comment: "✨ Comment 'Radhe Radhe' below",
+        speech: "Comment Radhe Radhe below.",
+      },
+      {
+        comment: "🌿 Comment 'Hare Krishna' below",
+        speech: "Comment Hare Krishna below.",
+      },
+      {
+        comment: "💬 What did you learn from this verse? Comment!",
+        speech: "Tell us what you learned from this verse in the comments.",
+      },
+      {
+        comment: "💡 Share this timeless wisdom in the comments",
+        speech: "Share your thoughts in the comments.",
+      },
+    ],
+  };
+
+  const list = ctas[lang] || ctas.gu;
+  return list[idxSeed % list.length];
 }
 
 /**
@@ -1049,22 +1406,40 @@ export async function createShlokVideoRenderer({
     .filter(Boolean)
     .slice(0, 10);
 
-  // 3. Preload audio tracks for all 3 scenes
-  onProgress({ stage: "audio", percent: 30, message: "સંસ્કૃત, અનુવાદ અને સંદેશ ઓડિયો તૈયાર થઈ રહ્યો છે..." });
-  const [saBufRaw, trBufRaw, msgBufRaw] = await Promise.all([
+  const viralHook = getShlokViralHook(shlok, lang, chNum, sNum);
+  const outroCta = getVariedOutroCTA(lang, chNum, sNum);
+
+  const outroWebsiteVoiceByLang = {
+    gu: "આ વિડીયો સેવ અને શેર કરો, અને વધુ ગીતા જ્ઞાન માટે બાયોમાં આપેલી લિંક પરથી અમારી વેબસાઇટની મુલાકાત જરૂર લો.",
+    hi: "इस वीडियो को सेव और शेयर करें, और अधिक गीता ज्ञान के लिए बायो में दिए गए लिंक से हमारी वेबसाइट पर जरूर जाएं.",
+    en: "Save and share this video, and visit our website from the link in bio for more Gita wisdom.",
+  };
+
+  const hookSpeechText = cleanTextForTts(`${viralHook.headline}`);
+  const outroSpeechText = cleanTextForTts(
+    `${outroCta.speech} ${outroWebsiteVoiceByLang[lang] || outroWebsiteVoiceByLang.gu}`
+  );
+
+  // 3. Preload audio tracks for all 3 scenes + spoken Hook & Outro CTA
+  onProgress({ stage: "audio", percent: 30, message: "શ્લોક, પ્રશ્ન હુક, અનુવાદ અને સંદેશ ઓડિયો તૈયાર થઈ રહ્યો છે..." });
+  const [saBufRaw, trBufRaw, msgBufRaw, hookBufRaw, outroBufRaw] = await Promise.all([
     fetchAudioBuffer(audioCtx, chNum, sNum, "sanskrit", "sa"),
     fetchAudioBuffer(audioCtx, chNum, sNum, "translation", lang),
     fetchAudioBuffer(audioCtx, chNum, sNum, "message", lang),
+    fetchSceneAudio(audioCtx, hookSpeechText, lang, "male", "+12%").catch(() => null),
+    fetchSceneAudio(audioCtx, outroSpeechText, lang, "male", "+14%").catch(() => null),
   ]);
 
   const saBuf = saBufRaw || createSilentBuffer(audioCtx, 6);
   const trBuf = trBufRaw || createSilentBuffer(audioCtx, 8);
   const msgBuf = msgBufRaw || createSilentBuffer(audioCtx, 12);
+  const hookBuf = hookBufRaw || null;
+  const outroBuf = outroBufRaw || null;
 
-  // Scene timing calculation (Viral 2.6s Hook -> Continuous Shloka/Translation/Message -> 3.2s CTA Outro)
+  // Scene timing calculation (Spoken Viral Hook -> Continuous Shloka/Translation/Message -> Spoken CTA Outro)
   const SCENE_EXIT_PAUSE = 0.08;
-  const INTRO_PAD = 2.6;
-  const OUTRO_DURATION = 3.2;
+  const INTRO_PAD = hookBuf ? Math.max(2.4, hookBuf.duration + 0.25) : 2.6;
+  const OUTRO_DURATION = outroBuf ? Math.max(3.2, outroBuf.duration + 0.35) : 3.2;
 
   const tIntroEnd = INTRO_PAD;
   const d1 = saBuf.duration;
@@ -1077,7 +1452,6 @@ export async function createShlokVideoRenderer({
   const tScene3End = tScene3Start + d3;
   const totalDuration = tScene3End + OUTRO_DURATION;
 
-  const viralHook = getShlokViralHook(shlok, lang, chNum, sNum);
   const bgmBuf = createDevotionalBgmBuffer(audioCtx, totalDuration, [
     0.04,
     tIntroEnd,
@@ -1199,7 +1573,7 @@ export async function createShlokVideoRenderer({
       step3: "૩. જીવન સંદેશ",
       outroTop: "॥ ૐ શ્રીકૃષ્ણાર્પણમસ્તુ ॥",
       outroBottom: "શ્રીમદ્ભગવદ્ગીતા • Gita Gyan",
-      ctaComment: "🙏 કોમેન્ટમાં 'જય શ્રી કૃષ્ણ' લખો",
+      ctaComment: outroCta.comment,
       ctaSave: "📌 Save કરો અને મિત્રને Share કરો",
       ctaWebsiteTitle: "🌐 વધુ શ્લોક, વાર્તા અને ગીતા જ્ઞાન માટે",
       ctaWebsiteSub: "👉 અમારી વેબસાઇટની મુલાકાત લો (Link in Bio 🔗)",
@@ -1215,7 +1589,7 @@ export async function createShlokVideoRenderer({
       step3: "३. जीवन संदेश",
       outroTop: "॥ ॐ श्रीकृष्णार्पणमस्तु ॥",
       outroBottom: "श्रीमद्भगवद्गीता • Gita Gyan",
-      ctaComment: "🙏 कमेंट में 'जय श्री कृष्ण' लिखें",
+      ctaComment: outroCta.comment,
       ctaSave: "📌 Save करें और मित्रों को Share करें",
       ctaWebsiteTitle: "🌐 अधिक श्लोक, कथा और गीता ज्ञान के लिए",
       ctaWebsiteSub: "👉 हमारी वेबसाइट पर जाएं (Link in Bio 🔗)",
@@ -1231,7 +1605,7 @@ export async function createShlokVideoRenderer({
       step3: "3. Life Lesson",
       outroTop: "॥ Om Tat Sat ॥",
       outroBottom: "Bhagavad Gita • Gita Gyan",
-      ctaComment: "🙏 Comment 'Jai Shri Krishna'",
+      ctaComment: outroCta.comment,
       ctaSave: "📌 Save & Share with Friends",
       ctaWebsiteTitle: "🌐 For Full Gita Shlokas & Stories",
       ctaWebsiteSub: "👉 Visit Our Website (Link in Bio 🔗)",
@@ -2051,6 +2425,8 @@ export async function createShlokVideoRenderer({
     saBuf,
     trBuf,
     msgBuf,
+    hookBuf,
+    outroBuf,
     bgmBuf,
     totalDuration,
     tScene1End,
@@ -2079,11 +2455,14 @@ async function exportShlokVideoRealtimeMediaRecorder(renderer, onProgress = () =
     saBuf,
     trBuf,
     msgBuf,
+    hookBuf,
+    outroBuf,
     bgmBuf,
     totalDuration,
     tIntroEnd,
     tScene2Start,
     tScene3Start,
+    tScene3End,
     renderFrame,
     close,
   } = renderer;
@@ -2122,6 +2501,13 @@ async function exportShlokVideoRealtimeMediaRecorder(renderer, onProgress = () =
     bgmSource.start(startTime);
   }
 
+  if (hookBuf) {
+    const hookSource = audioCtx.createBufferSource();
+    hookSource.buffer = hookBuf;
+    hookSource.connect(destNode);
+    hookSource.start(startTime + 0.05);
+  }
+
   if (saBuf) {
     const saSource = audioCtx.createBufferSource();
     saSource.buffer = saBuf;
@@ -2141,6 +2527,13 @@ async function exportShlokVideoRealtimeMediaRecorder(renderer, onProgress = () =
     msgSource.buffer = msgBuf;
     msgSource.connect(destNode);
     msgSource.start(startTime + tScene3Start);
+  }
+
+  if (outroBuf) {
+    const outroSource = audioCtx.createBufferSource();
+    outroSource.buffer = outroBuf;
+    outroSource.connect(destNode);
+    outroSource.start(startTime + tScene3End);
   }
 
   // Pre-render frame 0 so the canvas stream has an active bitmap
