@@ -127,7 +127,7 @@ export default function StoryVideoCreator() {
     lang: "gu",
     aspectRatio: "16:9",
     subtitlePos: "bottom",
-    voice: "gu-IN-DhwaniNeural",
+    voice: "male",
     scenes: INITIAL_SCENES,
   });
 
@@ -161,7 +161,10 @@ export default function StoryVideoCreator() {
         if (draft.lang) setLang(draft.lang);
         if (draft.aspectRatio) setAspectRatio(draft.aspectRatio);
         if (draft.subtitlePos) setSubtitlePos(draft.subtitlePos);
-        if (draft.voice) setVoice(draft.voice);
+        if (draft.voice) {
+          const dv = String(draft.voice).toLowerCase();
+          setVoice(dv === "female" || dv.includes("dhwani") || dv.includes("swara") || dv.includes("neerja") ? "female" : "male");
+        }
         if (Array.isArray(draft.scenes) && draft.scenes.length > 0) {
           setScenes(draft.scenes);
         }
@@ -544,7 +547,8 @@ export default function StoryVideoCreator() {
       setLang(proj.lang);
       setAspectRatio(proj.aspectRatio);
       setSubtitlePos(proj.subtitlePos);
-      setVoice(proj.voice);
+      const pv = String(proj.voice || "").toLowerCase();
+      setVoice(pv === "female" || pv.includes("dhwani") || pv.includes("swara") || pv.includes("neerja") ? "female" : "male");
       setScenes(proj.scenes);
       setAutoSaveStatus("saved");
       setShowProjectsModal(false);

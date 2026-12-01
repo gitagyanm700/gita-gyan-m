@@ -132,13 +132,24 @@ let isTtsLocalDead = false;
  * Fetch Audio from Backend TTS API (/api/tts/speak)
  * Uses high-speed memory cache + Dual backend fallback (Render Cloud & Localhost)
  */
+function normalizeVoiceGender(voice) {
+  const v = String(voice || "").toLowerCase();
+  if (v === "female" || v.includes("dhwani") || v.includes("swara") || v.includes("neerja")) {
+    return "female";
+  }
+  return "male";
+}
+
 export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male", customRate = "+14%") {
   if (!text || !text.trim()) {
     return createSilentBuffer(audioCtx, 3);
   }
 
-  // Pre-clean text: remove quotes, brackets, and awkward dashes that cause unnatural pauses between words
+  const normalizedVoice = normalizeVoiceGender(voice);
+
+  // Pre-clean text: remove quotes, brackets, newlines, and awkward dashes that cause unnatural pauses between words/sentences
   const cleanSpeechText = text
+    .replace(/\r?\n+/g, " ")
     .replace(/["'“”‘’«»`]/g, "")
     .replace(/[\(\)\[\]\{\}]/g, " ")
     .replace(/[\u2014\u2013\-_—–]+/g, " ")
@@ -148,7 +159,7 @@ export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male
     .replace(/\s+/g, " ")
     .trim();
 
-  const cacheKey = `${lang}_${voice}_${customRate}_${cleanSpeechText}`;
+  const cacheKey = `${lang}_${normalizedVoice}_${customRate}_${cleanSpeechText}`;
   if (ttsAudioMemoryCache.has(cacheKey)) {
     return ttsAudioMemoryCache.get(cacheKey);
   }
@@ -188,7 +199,7 @@ export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male
           body: JSON.stringify({
             text: cleanSpeechText,
             lang: lang || "gu",
-            voice: voice === "female" ? "female" : "male",
+            voice: normalizedVoice,
             rate: customRate || (lang === "sa" ? "+0%" : "+14%"),
           }),
           signal: ctrl.signal,
@@ -224,7 +235,8 @@ export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male
 }
 
 /**
- * Trim dead leading/trailing silence from Edge TTS AudioBuffers so scene transitions have zero awkward gaps
+ * Trim dead leading/trailing silence AND tighten long internal pauses (>0.26s) between two sentences
+ * Applies identically to both Male and Female voices.
  */
 function trimAudioSilence(audioCtx, buffer) {
   if (!buffer || buffer.duration <= 0.5) return buffer;
@@ -251,14 +263,52 @@ function trimAudioSilence(audioCtx, buffer) {
     startSample = Math.max(0, startSample - padStart);
     endSample = Math.min(len - 1, endSample + padEnd);
 
-    const newLen = endSample - startSample + 1;
-    if (newLen >= len - Math.round(0.1 * sampleRate)) {
+    // Build kept sample ranges while capping any internal silence between two sentences to max 0.25s
+    const minSilenceToCompress = Math.round(0.32 * sampleRate);
+    const targetGapSamples = Math.round(0.25 * sampleRate);
+    const keepRanges = [];
+
+    let cursor = startSample;
+    let totalKept = 0;
+    let i = startSample;
+    while (i <= endSample) {
+      if (Math.abs(data[i]) < threshold) {
+        const silStart = i;
+        while (i <= endSample && Math.abs(data[i]) < threshold) {
+          i++;
+        }
+        const silLen = i - silStart;
+        if (silLen > minSilenceToCompress) {
+          const halfKeep = Math.floor(targetGapSamples / 2);
+          const beforeEnd = silStart + halfKeep;
+          if (beforeEnd > cursor) {
+            keepRanges.push([cursor, beforeEnd]);
+            totalKept += beforeEnd - cursor;
+          }
+          cursor = i - (targetGapSamples - halfKeep);
+        }
+      } else {
+        i++;
+      }
+    }
+    if (endSample + 1 > cursor) {
+      keepRanges.push([cursor, endSample + 1]);
+      totalKept += endSample + 1 - cursor;
+    }
+
+    if (totalKept <= 0 || totalKept >= len - Math.round(0.05 * sampleRate)) {
       return buffer;
     }
 
-    const trimmed = audioCtx.createBuffer(buffer.numberOfChannels, newLen, sampleRate);
+    const trimmed = audioCtx.createBuffer(buffer.numberOfChannels, totalKept, sampleRate);
     for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
-      trimmed.getChannelData(ch).set(buffer.getChannelData(ch).subarray(startSample, endSample + 1));
+      const src = buffer.getChannelData(ch);
+      const dst = trimmed.getChannelData(ch);
+      let writeOffset = 0;
+      for (const [rStart, rEnd] of keepRanges) {
+        dst.set(src.subarray(rStart, rEnd), writeOffset);
+        writeOffset += rEnd - rStart;
+      }
     }
     return trimmed;
   } catch (e) {

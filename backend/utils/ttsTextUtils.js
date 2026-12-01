@@ -93,6 +93,14 @@ function formatSanskritForSpeech(shlokObj) {
   return rhythmLines.join(" ");
 }
 
+function normalizeVoiceGender(voice) {
+  const v = String(voice || "").toLowerCase();
+  if (v === "female" || v.includes("dhwani") || v.includes("swara") || v.includes("neerja")) {
+    return "female";
+  }
+  return "male";
+}
+
 function normalizeTtsInputText(text) {
   if (!text || typeof text !== "string" || !text.trim()) return "";
   let cleanText = text.trim();
@@ -100,6 +108,8 @@ function normalizeTtsInputText(text) {
   cleanText = cleanText.replace(/&nbsp;/gi, " ");
   cleanText = cleanText.replace(/&amp;/gi, " and ");
   cleanText = cleanText.replace(/[&<>]/g, " ");
+  // Convert newlines between sentences into smooth sentence flow without awkward Edge TTS breaks
+  cleanText = cleanText.replace(/\r?\n+/g, " ");
   // Strip quotation marks (which cause Edge TTS to awkwardly pause before and after words)
   cleanText = cleanText.replace(/["'“”‘’«»`]/g, "");
   // Replace hyphens, em dashes, en dashes between words with a space so words flow smoothly without mid-sentence pauses
@@ -120,7 +130,7 @@ function getTtsSynthesisParams(text, lang = "gu", customRate = null, voice = "ma
   if (!cleanText) return null;
 
   const voiceLang = VOICE_MAP[lang] ? lang : "gu";
-  const voiceGender = voice === "female" ? "female" : "male";
+  const voiceGender = normalizeVoiceGender(voice);
   const selectedVoice =
     (VOICE_MAP[voiceLang] && VOICE_MAP[voiceLang][voiceGender]) ||
     VOICE_MAP[voiceLang].male;
