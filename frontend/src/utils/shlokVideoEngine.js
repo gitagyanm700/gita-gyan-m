@@ -639,6 +639,160 @@ function createSilentBuffer(audioCtx, durationSec = 5) {
 }
 
 /**
+ * Generate a shloka-aware 2.6-second Viral Hook for Reels / Shorts retention
+ */
+function getShlokViralHook(shlok, lang, chNum, sNum) {
+  const textBlob = cleanHtmlText(
+    `${shlok.message || ""} ${shlok.messageHi || ""} ${shlok.messageEn || ""} ${shlok.translation || ""}`
+  ).toLowerCase();
+
+  let theme = "wisdom";
+  if (/મન|શાંત|ક્રોધ|ચિંતા|mind|peace|anger|calm|मन|शांत|क्रोध/.test(textBlob)) {
+    theme = "mind";
+  } else if (/કર્મ|ફળ|ફરજ|કાર્ય|karma|duty|action|work|फल|कर्म|कर्तव्य/.test(textBlob)) {
+    theme = "karma";
+  } else if (/દુઃખ|ભય|શોક|હાર|ચિંતા|grief|fear|sorrow|दुःख|भय|शोक/.test(textBlob)) {
+    theme = "courage";
+  } else if (/ભક્તિ|શરણ|પ્રેમ|ઈશ્વર|bhakti|devotion|surrender|भक्ति|शरण|प्रेम/.test(textBlob)) {
+    theme = "devotion";
+  }
+
+  const hooks = {
+    gu: {
+      mind: {
+        headline: "મન સતત અશાંત રહે છે?",
+        subline: "શ્રીકૃષ્ણનો આ 1 શ્લોક મનને શાંત કરશે ✨",
+        watchPrompt: "👇 અંત સુધી જોજો • જીવન સંદેશ ખાસ છે",
+      },
+      karma: {
+        headline: "મહેનત છતાં ફળ નથી મળતું?",
+        subline: "ગીતાનો આ નિયમ જીવન બદલી નાખશે ✨",
+        watchPrompt: "👇 અંત સુધી જોજો • જીવન સંદેશ ખાસ છે",
+      },
+      courage: {
+        headline: "જીવનમાં હાર માની લીધી છે?",
+        subline: "અર્જુનને શ્રીકૃષ્ણે આપેલો સૌથી મોટો જવાબ ✨",
+        watchPrompt: "👇 અંત સુધી જોજો • જીવન સંદેશ ખાસ છે",
+      },
+      devotion: {
+        headline: "સાચો રસ્તો નથી દેખાતો?",
+        subline: "ભગવાન શ્રીકૃષ્ણનો દિવ્ય માર્ગદર્શન સંદેશ ✨",
+        watchPrompt: "👇 અંત સુધી જોજો • જીવન સંદેશ ખાસ છે",
+      },
+      wisdom: {
+        headline: "આ 1 શ્લોક વિચારસરણી બદલી નાખશે!",
+        subline: `શ્રીમદ્ભગવદ્ગીતા • અધ્યાય ${chNum}, શ્લોક ${sNum} ✨`,
+        watchPrompt: "👇 અંત સુધી જોજો • જીવન સંદેશ ખાસ છે",
+      },
+    },
+    hi: {
+      mind: {
+        headline: "मन बार-बार अशांत होता है?",
+        subline: "श्रीकृष्ण का यह 1 श्लोक शांति देगा ✨",
+        watchPrompt: "👇 अंत तक देखें • जीवन संदेश खास है",
+      },
+      karma: {
+        headline: "मेहनत के बाद भी फल नहीं मिलता?",
+        subline: "गीता का यह नियम जीवन बदल देगा ✨",
+        watchPrompt: "👇 अंत तक देखें • जीवन संदेश खास है",
+      },
+      courage: {
+        headline: "जीवन में हार मान ली है?",
+        subline: "अर्जुन को श्रीकृष्ण का सबसे बड़ा उत्तर ✨",
+        watchPrompt: "👇 अंत तक देखें • जीवन संदेश खास है",
+      },
+      devotion: {
+        headline: "सही रास्ता नहीं दिख रहा है?",
+        subline: "भगवान श्रीकृष्ण का दिव्य संदेश ✨",
+        watchPrompt: "👇 अंत तक देखें • जीवन संदेश खास है",
+      },
+      wisdom: {
+        headline: "यह 1 श्लोक आपकी सोच बदल देगा!",
+        subline: `श्रीमद्भगवद्गीता • अध्याय ${chNum}, श्लोक ${sNum} ✨`,
+        watchPrompt: "👇 अंत तक देखें • जीवन संदेश खास है",
+      },
+    },
+    en: {
+      mind: {
+        headline: "Can't Stop Overthinking?",
+        subline: "This 1 Gita Verse Brings Instant Peace ✨",
+        watchPrompt: "👇 Watch Till End for Life Lesson",
+      },
+      karma: {
+        headline: "Working Hard Without Results?",
+        subline: "Krishna's Golden Rule Will Change Your Life ✨",
+        watchPrompt: "👇 Watch Till End for Life Lesson",
+      },
+      courage: {
+        headline: "Feeling Lost or Ready to Quit?",
+        subline: "Krishna's Most Powerful Answer to Arjuna ✨",
+        watchPrompt: "👇 Watch Till End for Life Lesson",
+      },
+      devotion: {
+        headline: "Searching for True Direction?",
+        subline: "A Divine Message from Lord Krishna ✨",
+        watchPrompt: "👇 Watch Till End for Life Lesson",
+      },
+      wisdom: {
+        headline: "This 1 Shloka Will Shift Your Mindset!",
+        subline: `Bhagavad Gita • Chapter ${chNum}, Verse ${sNum} ✨`,
+        watchPrompt: "👇 Watch Till End for Life Lesson",
+      },
+    },
+  };
+
+  const langSet = hooks[lang] || hooks.gu;
+  return langSet[theme] || langSet.wisdom;
+}
+
+/**
+ * Synthesize a soft devotional Tanpura / Om ambient pad + gentle temple chimes
+ * Zero external audio files needed; keeps voiceover 100% clear.
+ */
+function createDevotionalBgmBuffer(audioCtx, durationSec, chimeTimes = []) {
+  const rate = audioCtx.sampleRate || 44100;
+  const totalSamples = Math.max(1, Math.floor(rate * durationSec));
+  const buf = audioCtx.createBuffer(1, totalSamples, rate);
+  const data = buf.getChannelData(0);
+
+  // Soft Sa-Pa-Sa harmonic frequencies (C3, G3, C4)
+  const f1 = 130.81;
+  const f2 = 196.0;
+  const f3 = 261.63;
+
+  for (let i = 0; i < totalSamples; i++) {
+    const t = i / rate;
+    const fadeIn = Math.min(1, t / 0.8);
+    const fadeOut = Math.min(1, Math.max(0, (durationSec - t) / 1.2));
+    const breath = 0.78 + 0.22 * Math.sin(2 * Math.PI * 0.18 * t);
+
+    const drone =
+      0.50 * Math.sin(2 * Math.PI * f1 * t) +
+      0.30 * Math.sin(2 * Math.PI * f2 * t) +
+      0.20 * Math.sin(2 * Math.PI * f3 * t);
+
+    data[i] = drone * 0.048 * fadeIn * fadeOut * breath;
+  }
+
+  // Add gentle temple chime at scene transitions
+  chimeTimes.forEach((ct) => {
+    if (typeof ct !== "number" || ct < 0 || ct >= durationSec) return;
+    const startIdx = Math.floor(ct * rate);
+    const chimeLen = Math.min(totalSamples - startIdx, Math.floor(rate * 1.4));
+    for (let j = 0; j < chimeLen; j++) {
+      const dt = j / rate;
+      const env = Math.exp(-dt * 3.4) * Math.min(1, dt / 0.015);
+      const bell =
+        0.65 * Math.sin(2 * Math.PI * 523.25 * dt) +
+        0.35 * Math.sin(2 * Math.PI * 1046.5 * dt);
+      data[startIdx + j] = Math.max(-0.95, Math.min(0.95, data[startIdx + j] + bell * env * 0.065));
+    }
+  });
+
+  return buf;
+}
+
+/**
  * Clean text into word tokens for audio speech synchronization
  */
 function tokenizeCleanWords(text) {
@@ -907,10 +1061,10 @@ export async function createShlokVideoRenderer({
   const trBuf = trBufRaw || createSilentBuffer(audioCtx, 8);
   const msgBuf = msgBufRaw || createSilentBuffer(audioCtx, 12);
 
-  // Scene timing calculation (100% continuous flow, zero gaps between scenes)
-  const SCENE_EXIT_PAUSE = 0.05;
-  const INTRO_PAD = 0.08;
-  const OUTRO_DURATION = 0.8;
+  // Scene timing calculation (Viral 2.6s Hook -> Continuous Shloka/Translation/Message -> 3.2s CTA Outro)
+  const SCENE_EXIT_PAUSE = 0.08;
+  const INTRO_PAD = 2.6;
+  const OUTRO_DURATION = 3.2;
 
   const tIntroEnd = INTRO_PAD;
   const d1 = saBuf.duration;
@@ -922,6 +1076,15 @@ export async function createShlokVideoRenderer({
   const d3 = msgBuf.duration;
   const tScene3End = tScene3Start + d3;
   const totalDuration = tScene3End + OUTRO_DURATION;
+
+  const viralHook = getShlokViralHook(shlok, lang, chNum, sNum);
+  const bgmBuf = createDevotionalBgmBuffer(audioCtx, totalDuration, [
+    0.04,
+    tIntroEnd,
+    tScene2Start,
+    tScene3Start,
+    tScene3End,
+  ]);
 
   // 4. Extract and CLEAN texts based on selected language (Zero HTML tags!)
   const sanskritLines = getSanskritLines(shlok, sNum);
@@ -1031,8 +1194,15 @@ export async function createShlokVideoRenderer({
       shlokBadge: `॥ ${speakerName} ઉવાચ ॥`,
       transBadge: "ગુજરાતી અનુવાદ",
       msgBadge: "દિવ્ય ગીતા સંદેશ",
+      step1: "૧. શ્લોક",
+      step2: "૨. અર્થ",
+      step3: "૩. જીવન સંદેશ",
       outroTop: "॥ ૐ શ્રીકૃષ્ણાર્પણમસ્તુ ॥",
       outroBottom: "શ્રીમદ્ભગવદ્ગીતા • Gita Gyan",
+      ctaComment: "🙏 કોમેન્ટમાં 'જય શ્રી કૃષ્ણ' લખો",
+      ctaSave: "📌 Save કરો અને મિત્રને Share કરો",
+      ctaWebsiteTitle: "🌐 વધુ શ્લોક, વાર્તા અને ગીતા જ્ઞાન માટે",
+      ctaWebsiteSub: "👉 અમારી વેબસાઇટની મુલાકાત લો (Link in Bio 🔗)",
     },
     hi: {
       chapter: `अध्याय ${chNum} • ${chapterName}`,
@@ -1040,8 +1210,15 @@ export async function createShlokVideoRenderer({
       shlokBadge: `॥ ${speakerName} उवाच ॥`,
       transBadge: "हिन्दी अनुवाद",
       msgBadge: "दिव्य गीता संदेश",
+      step1: "१. श्लोक",
+      step2: "२. अर्थ",
+      step3: "३. जीवन संदेश",
       outroTop: "॥ ॐ श्रीकृष्णार्पणमस्तु ॥",
       outroBottom: "श्रीमद्भगवद्गीता • Gita Gyan",
+      ctaComment: "🙏 कमेंट में 'जय श्री कृष्ण' लिखें",
+      ctaSave: "📌 Save करें और मित्रों को Share करें",
+      ctaWebsiteTitle: "🌐 अधिक श्लोक, कथा और गीता ज्ञान के लिए",
+      ctaWebsiteSub: "👉 हमारी वेबसाइट पर जाएं (Link in Bio 🔗)",
     },
     en: {
       chapter: `Chapter ${chNum} • ${chapterName}`,
@@ -1049,8 +1226,15 @@ export async function createShlokVideoRenderer({
       shlokBadge: `${speakerName} Said:`,
       transBadge: "English Translation",
       msgBadge: "Gita Life Message",
+      step1: "1. Shloka",
+      step2: "2. Meaning",
+      step3: "3. Life Lesson",
       outroTop: "॥ Om Tat Sat ॥",
       outroBottom: "Bhagavad Gita • Gita Gyan",
+      ctaComment: "🙏 Comment 'Jai Shri Krishna'",
+      ctaSave: "📌 Save & Share with Friends",
+      ctaWebsiteTitle: "🌐 For Full Gita Shlokas & Stories",
+      ctaWebsiteSub: "👉 Visit Our Website (Link in Bio 🔗)",
     },
   }[lang] || labels.gu;
 
@@ -1154,6 +1338,15 @@ export async function createShlokVideoRenderer({
       const currP = Math.min(1, shotElapsed / shotDur);
       drawSingleKenBurns(currImg, currP, idx, 1);
     }
+
+    // Subtle golden light flash on every new shot transition to keep attention
+    if (idx > 0 && shotElapsed < 0.35) {
+      const glowAlpha = (1 - shotElapsed / 0.35) * 0.22;
+      ctx.save();
+      ctx.fillStyle = `rgba(251, 191, 36, ${glowAlpha.toFixed(3)})`;
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+    }
   }
 
   /**
@@ -1254,6 +1447,71 @@ export async function createShlokVideoRenderer({
   }
 
   /**
+   * Bottom Retention Progress Bar & 3-Step Indicator
+   */
+  function drawRetentionHUD(t) {
+    ctx.save();
+
+    // 1. 3-Step Journey Pill (shows viewer what's coming next)
+    const activeStep =
+      t < tIntroEnd ? 0 : t < tScene2Start ? 1 : t < tScene3Start ? 2 : t < tScene3End ? 3 : 4;
+
+    if (activeStep >= 1 && activeStep <= 3) {
+      const steps = [labels.step1, labels.step2, labels.step3];
+      const hudW = width - 100;
+      const hudX = 50;
+      const hudY = height - 74;
+
+      ctx.fillStyle = "rgba(7, 17, 45, 0.78)";
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.35)";
+      ctx.lineWidth = 1;
+      roundRect(ctx, hudX, hudY, hudW, 34, 17);
+      ctx.fill();
+      ctx.stroke();
+
+      const colW = hudW / 3;
+      ctx.font = "bold 14px 'Noto Sans Gujarati', 'Mukta', sans-serif";
+      ctx.textAlign = "center";
+      steps.forEach((label, idx) => {
+        const isCurrent = idx + 1 === activeStep;
+        const isDone = idx + 1 < activeStep;
+        ctx.fillStyle = isCurrent ? "#fbbf24" : isDone ? "#a7f3d0" : "rgba(255,255,255,0.55)";
+        ctx.fillText(label, hudX + colW * idx + colW / 2, hudY + 22);
+      });
+    }
+
+    // 2. Sleek Golden Progress Bar
+    const prog = Math.min(1, Math.max(0, t / Math.max(1, totalDuration)));
+    const barX = 40;
+    const barY = height - 30;
+    const barW = width - 80;
+    const barH = 5;
+
+    ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
+    roundRect(ctx, barX, barY, barW, barH, 3);
+    ctx.fill();
+
+    if (prog > 0.005) {
+      const fillW = Math.max(6, barW * prog);
+      const grad = ctx.createLinearGradient(barX, 0, barX + fillW, 0);
+      grad.addColorStop(0, "#f59e0b");
+      grad.addColorStop(1, "#fde68a");
+      ctx.fillStyle = grad;
+      roundRect(ctx, barX, barY, fillW, barH, 3);
+      ctx.fill();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.shadowColor = "#fbbf24";
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(barX + fillW, barY + barH / 2, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  /**
    * Main Frame Renderer (called at any timestamp t in seconds)
    */
   function renderFrame(t) {
@@ -1272,6 +1530,78 @@ export async function createShlokVideoRenderer({
 
     // Top header branding & golden frame
     drawDecorations(t);
+    drawRetentionHUD(t);
+
+    // ==========================================
+    // 1.5. VIRAL 2.6s CURIOSITY HOOK (Stops Scroll!)
+    // ==========================================
+    if (t < tIntroEnd) {
+      const hookProg = Math.min(1, t / 0.35);
+      const fadeOut = t > tIntroEnd - 0.35 ? Math.max(0, (tIntroEnd - t) / 0.35) : 1;
+      const scale = 0.88 + 0.12 * hookProg;
+
+      ctx.save();
+      ctx.globalAlpha = hookProg * fadeOut;
+
+      // Subtle dark backdrop for instant hook legibility
+      ctx.fillStyle = "rgba(4, 10, 28, 0.58)";
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.translate(width / 2, height / 2 - 40);
+      ctx.scale(scale, scale);
+
+      const cardW = width - 84;
+      const cardH = 310;
+      ctx.fillStyle = "rgba(8, 22, 58, 0.90)";
+      ctx.strokeStyle = "#fbbf24";
+      ctx.lineWidth = 2.5;
+      ctx.shadowColor = "rgba(251, 191, 36, 0.45)";
+      ctx.shadowBlur = 24;
+      roundRect(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 26);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.shadowBlur = 0;
+
+      // Hook Headline (wrapped cleanly if long)
+      ctx.fillStyle = "#fbbf24";
+      ctx.font = "800 32px 'Noto Sans Gujarati', 'Mukta', sans-serif";
+      ctx.textAlign = "center";
+      const hookLines = wrapContentLines(ctx, viralHook.headline, cardW - 48).lines;
+      let hy = -55 - ((hookLines.length - 1) * 20);
+      hookLines.forEach((l) => {
+        ctx.fillText(l.text, 0, hy);
+        hy += 44;
+      });
+
+      // Subline
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "600 22px 'Noto Sans Gujarati', 'Mukta', sans-serif";
+      const subLines = wrapContentLines(ctx, viralHook.subline, cardW - 56).lines;
+      let sy = hy + 12;
+      subLines.forEach((l) => {
+        ctx.fillText(l.text, 0, sy);
+        sy += 32;
+      });
+
+      // Pulsing Watch Till End Pill
+      const pulse = 0.95 + 0.05 * Math.sin(t * 7);
+      ctx.save();
+      ctx.translate(0, cardH / 2 - 42);
+      ctx.scale(pulse, pulse);
+      ctx.fillStyle = "rgba(251, 191, 36, 0.22)";
+      ctx.strokeStyle = "#fbbf24";
+      ctx.lineWidth = 1.5;
+      roundRect(ctx, -210, -20, 420, 40, 20);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#fde68a";
+      ctx.font = "bold 17px 'Noto Sans Gujarati', 'Mukta', sans-serif";
+      ctx.fillText(viralHook.watchPrompt, 0, 6);
+      ctx.restore();
+
+      ctx.restore();
+    }
 
     // ==========================================
     // 2. TEXT ANIMATION & SCENE TRANSITIONS
@@ -1636,37 +1966,78 @@ export async function createShlokVideoRenderer({
       ctx.restore();
     }
 
-    // ----- OUTRO (Final 2 seconds) -----
+    // ----- OUTRO (Final 3.2s Engagement + Website Bio CTA) -----
     if (t >= tScene3End) {
       const outElapsed = t - tScene3End;
-      const outAlpha = Math.min(1, outElapsed / 0.8);
+      const outAlpha = Math.min(1, outElapsed / 0.55);
 
       ctx.save();
       ctx.globalAlpha = outAlpha;
 
-      ctx.fillStyle = "rgba(4, 12, 36, 0.75)";
+      ctx.fillStyle = "rgba(4, 12, 36, 0.84)";
       ctx.fillRect(0, 0, width, height);
 
-      const logoSize = 130;
+      const logoSize = 110;
       const logoX = width / 2 - logoSize / 2;
-      const logoY = height / 2 - 120;
+      const logoY = 175;
 
       ctx.shadowColor = "#fbbf24";
-      ctx.shadowBlur = 25;
+      ctx.shadowBlur = 24;
       if (imgLogo) {
         ctx.drawImage(imgLogo, logoX, logoY, logoSize, logoSize);
       }
 
       ctx.fillStyle = "#fbbf24";
-      ctx.font = "bold 28px 'Noto Sans Devanagari', 'Mukta', sans-serif";
+      ctx.font = "bold 26px 'Noto Sans Devanagari', 'Mukta', sans-serif";
       ctx.textAlign = "center";
-      ctx.shadowColor = "rgba(0, 0, 0, 0.8)";
+      ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
       ctx.shadowBlur = 8;
-      ctx.fillText(labels.outroTop, width / 2, logoY + logoSize + 55);
+      ctx.fillText(labels.outroTop, width / 2, logoY + logoSize + 44);
 
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "600 18px 'Noto Sans Gujarati', 'Mukta', sans-serif";
+      ctx.fillText(labels.outroBottom, width / 2, logoY + logoSize + 78);
+
+      // Engagement & Website Visit CTA Card
+      const ctaX = 48;
+      const ctaY = logoY + logoSize + 115;
+      const ctaW = width - 96;
+      const ctaH = 290;
+
+      ctx.shadowBlur = 18;
+      ctx.shadowColor = "rgba(251, 191, 36, 0.25)";
+      ctx.fillStyle = "rgba(10, 26, 66, 0.92)";
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.65)";
+      ctx.lineWidth = 2;
+      roundRect(ctx, ctaX, ctaY, ctaW, ctaH, 22);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.shadowBlur = 0;
       ctx.fillStyle = "#ffffff";
-      ctx.font = "600 20px 'Noto Sans Gujarati', 'Mukta', sans-serif";
-      ctx.fillText(labels.outroBottom, width / 2, logoY + logoSize + 100);
+      ctx.font = "bold 22px 'Noto Sans Gujarati', 'Mukta', sans-serif";
+      ctx.fillText(labels.ctaComment, width / 2, ctaY + 54);
+
+      ctx.fillStyle = "#fde68a";
+      ctx.font = "bold 21px 'Noto Sans Gujarati', 'Mukta', sans-serif";
+      ctx.fillText(labels.ctaSave, width / 2, ctaY + 104);
+
+      // Highlighted Website Bio Box
+      const webY = ctaY + 142;
+      ctx.fillStyle = "rgba(251, 191, 36, 0.16)";
+      ctx.strokeStyle = "#fbbf24";
+      ctx.lineWidth = 1.5;
+      roundRect(ctx, ctaX + 24, webY, ctaW - 48, 114, 16);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "600 18px 'Noto Sans Gujarati', 'Mukta', sans-serif";
+      ctx.fillText(labels.ctaWebsiteTitle, width / 2, webY + 42);
+
+      ctx.fillStyle = "#fbbf24";
+      ctx.font = "800 20px 'Noto Sans Gujarati', 'Mukta', sans-serif";
+      ctx.fillText(labels.ctaWebsiteSub, width / 2, webY + 84);
 
       ctx.restore();
     }
@@ -1680,6 +2051,7 @@ export async function createShlokVideoRenderer({
     saBuf,
     trBuf,
     msgBuf,
+    bgmBuf,
     totalDuration,
     tScene1End,
     tScene2Start,
@@ -1707,6 +2079,7 @@ async function exportShlokVideoRealtimeMediaRecorder(renderer, onProgress = () =
     saBuf,
     trBuf,
     msgBuf,
+    bgmBuf,
     totalDuration,
     tIntroEnd,
     tScene2Start,
@@ -1741,6 +2114,13 @@ async function exportShlokVideoRealtimeMediaRecorder(renderer, onProgress = () =
   }
 
   const startTime = audioCtx.currentTime + 0.1;
+
+  if (bgmBuf) {
+    const bgmSource = audioCtx.createBufferSource();
+    bgmSource.buffer = bgmBuf;
+    bgmSource.connect(destNode);
+    bgmSource.start(startTime);
+  }
 
   if (saBuf) {
     const saSource = audioCtx.createBufferSource();

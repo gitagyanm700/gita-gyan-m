@@ -138,6 +138,7 @@ export default function ShlokVideoGeneratorModal({ shlok, onClose }) {
       saBuf,
       trBuf,
       msgBuf,
+      bgmBuf,
       totalDuration: dur,
       tIntroEnd,
       tScene2Start,
@@ -154,6 +155,15 @@ export default function ShlokVideoGeneratorModal({ shlok, onClose }) {
 
     const now = audioCtx.currentTime;
     const sources = [];
+
+    // Schedule soft devotional BGM & scene chimes
+    if (bgmBuf && fromTime < dur) {
+      const bgmSrc = audioCtx.createBufferSource();
+      bgmSrc.buffer = bgmBuf;
+      bgmSrc.connect(audioCtx.destination);
+      bgmSrc.start(now, Math.max(0, fromTime));
+      sources.push(bgmSrc);
+    }
 
     // Schedule Sanskrit Shloka audio
     if (fromTime < tScene2Start) {
