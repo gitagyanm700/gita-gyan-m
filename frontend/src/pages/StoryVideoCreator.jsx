@@ -477,7 +477,9 @@ export default function StoryVideoCreator() {
 
     const hadContent =
       hasProjectContent || Boolean(activeProjectIdRef.current && title.trim().length > 0);
-    if (hadContent) {
+    const shouldSaveBeforeReset =
+      hadContent && (isDirtyRef.current || !activeProjectIdRef.current);
+    if (shouldSaveBeforeReset) {
       await performProjectSave({ silent: true });
     }
 
@@ -496,7 +498,7 @@ export default function StoryVideoCreator() {
     await clearStoryDraft();
     await refreshProjectsList();
     setToastMsg(
-      hadContent
+      shouldSaveBeforeReset
         ? "ચાલુ પ્રોજેક્ટ My Projects માં ઓટો-સેવ કરીને નવો ખાલી પ્રોજેક્ટ શરૂ થયો છે."
         : "નવો ખાલી પ્રોજેક્ટ શરૂ થયો છે."
     );
