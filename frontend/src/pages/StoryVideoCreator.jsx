@@ -108,6 +108,23 @@ export default function StoryVideoCreator() {
   const suppressAutoSaveRef = useRef(true);
   const isDirtyRef = useRef(false);
   const autoSaveTimerRef = useRef(null);
+  const lastSavedSignatureRef = useRef("");
+
+  function computeProjectSignature({ title: t, lang: l, aspectRatio: ar, subtitlePos: sp, voice: v, scenes: scs }) {
+    return JSON.stringify({
+      title: String(t || ""),
+      lang: String(l || "gu"),
+      aspectRatio: String(ar || "9:16"),
+      subtitlePos: String(sp || "bottom"),
+      voice: String(v || "male"),
+      scenes: (scs || []).map((s) => ({
+        text: String(s.text || ""),
+        imageSrc: String(s.imageSrc || ""),
+        imageName: String(s.imageName || ""),
+        hasBlob: Boolean(s.imageBlob),
+      })),
+    });
+  }
 
   useEffect(() => {
     activeProjectIdRef.current = activeProjectId;
@@ -175,6 +192,21 @@ export default function StoryVideoCreator() {
         if (Array.isArray(draft.scenes) && draft.scenes.length > 0) {
           setScenes(draft.scenes);
         }
+        const dv = String(draft.voice || "male").toLowerCase();
+        const normV =
+          dv === "baby_girl" || dv === "baby_boy"
+            ? dv
+            : dv === "female" || dv.includes("dhwani") || dv.includes("swara") || dv.includes("neerja")
+            ? "female"
+            : "male";
+        lastSavedSignatureRef.current = computeProjectSignature({
+          title: draft.title !== undefined ? draft.title : "",
+          lang: draft.lang || "gu",
+          aspectRatio: draft.aspectRatio || "9:16",
+          subtitlePos: draft.subtitlePos || "bottom",
+          voice: normV,
+          scenes: Array.isArray(draft.scenes) && draft.scenes.length > 0 ? draft.scenes : INITIAL_SCENES,
+        });
       }
       if (isMounted) setDraftLoaded(true);
     })();
@@ -220,6 +252,18 @@ export default function StoryVideoCreator() {
     const canAutoSave =
       hasProjectContent || Boolean(activeProjectIdRef.current && title.trim().length > 0);
     if (!canAutoSave) return;
+
+    const currentSig = computeProjectSignature({
+      title,
+      lang,
+      aspectRatio,
+      subtitlePos,
+      voice,
+      scenes,
+    });
+    if (currentSig === lastSavedSignatureRef.current) {
+      return;
+    }
 
     isDirtyRef.current = true;
     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
@@ -426,6 +470,7 @@ export default function StoryVideoCreator() {
         });
 
         if (res && res.success) {
+          lastSavedSignatureRef.current = computeProjectSignature(snap);
           if (res.id) {
             activeProjectIdRef.current = res.id;
             setActiveProjectId(res.id);
@@ -508,6 +553,14 @@ export default function StoryVideoCreator() {
     } catch (e) {}
     setTitle("");
     setScenes(INITIAL_SCENES);
+    lastSavedSignatureRef.current = computeProjectSignature({
+      title: "",
+      lang,
+      aspectRatio,
+      subtitlePos,
+      voice,
+      scenes: INITIAL_SCENES,
+    });
     setAutoSaveStatus("idle");
     await clearStoryDraft();
     await refreshProjectsList();
@@ -535,6 +588,14 @@ export default function StoryVideoCreator() {
     } catch (e) {}
     setTitle("");
     setScenes(INITIAL_SCENES);
+    lastSavedSignatureRef.current = computeProjectSignature({
+      title: "",
+      lang,
+      aspectRatio,
+      subtitlePos,
+      voice,
+      scenes: INITIAL_SCENES,
+    });
     setAutoSaveStatus("idle");
     await clearStoryDraft();
     await refreshProjectsList();
@@ -568,12 +629,22 @@ export default function StoryVideoCreator() {
       setAspectRatio(proj.aspectRatio);
       setSubtitlePos(proj.subtitlePos);
       const pv = String(proj.voice || "").toLowerCase();
-      if (pv === "baby_girl" || pv === "baby_boy") {
-        setVoice(pv);
-      } else {
-        setVoice(pv === "female" || pv.includes("dhwani") || pv.includes("swara") || pv.includes("neerja") ? "female" : "male");
-      }
+      const normV =
+        pv === "baby_girl" || pv === "baby_boy"
+          ? pv
+          : pv === "female" || pv.includes("dhwani") || pv.includes("swara") || pv.includes("neerja")
+          ? "female"
+          : "male";
+      setVoice(normV);
       setScenes(proj.scenes);
+      lastSavedSignatureRef.current = computeProjectSignature({
+        title: proj.title,
+        lang: proj.lang,
+        aspectRatio: proj.aspectRatio,
+        subtitlePos: proj.subtitlePos,
+        voice: normV,
+        scenes: proj.scenes,
+      });
       setAutoSaveStatus("saved");
       setShowProjectsModal(false);
       setToastMsg(`"${proj.title}" પ્રોજેક્ટ સફળતાપૂર્વક લોડ થઈ ગયો છે!`);
@@ -663,7 +734,9 @@ export default function StoryVideoCreator() {
   // Invalidate cached scene audio buffers if language or voice changes so chosen voice is always used
   useEffect(() => {
     setScenes((prev) =>
-      prev.map((s) => ({ ...s, audioBuffer: null, audioDuration: 0 }))
+      prev.some((s) => s.audioBuffer || s.audioDuration)
+        ? prev.map((s) => ({ ...s, audioBuffer: null, audioDuration: 0 }))
+        : prev
     );
   }, [lang, voice]);
 

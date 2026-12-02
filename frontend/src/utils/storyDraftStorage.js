@@ -479,10 +479,12 @@ export async function listStoryProjects() {
   try {
     // 1. Fetch remote projects from Backend API (25s timeout for cold start)
     let remoteProjects = [];
+    let remoteFetched = false;
     try {
       const apiRes = await apiRequest("/api/story-projects", { method: "GET" }, 25000);
       if (apiRes && apiRes.success && Array.isArray(apiRes.projects)) {
         remoteProjects = apiRes.projects;
+        remoteFetched = true;
       }
     } catch (apiErr) {
       console.warn("Failed fetching remote story projects:", apiErr);
@@ -540,11 +542,18 @@ export async function listStoryProjects() {
       });
     }
 
-    // 3. Merge remote and local lists without duplicates (Collapse duplicates with same title)
+    // 3. Merge remote and local lists without duplicates (Deduplicate by BOTH id AND title)
     const map = new Map();
+    const remoteIdSet = new Set();
+    const remoteTitleSet = new Set();
 
     remoteProjects.forEach((p) => {
+      if (p.id) remoteIdSet.add(String(p.id));
       const normTitle = (p.title || "").trim();
+      if (normTitle && normTitle !== "અનામી વાર્તા પ્રોજેક્ટ") {
+        remoteTitleSet.add(normTitle);
+      }
+
       const key =
         normTitle && normTitle !== "અનામી વાર્તા પ્રોજેક્ટ"
           ? `title_${normTitle}`
@@ -560,17 +569,47 @@ export async function listStoryProjects() {
       }
     });
 
+    const staleLocalIds = [];
     localProjects.forEach((p) => {
+      const pid = String(p.id || "");
       const normTitle = (p.title || "").trim();
+      const isMongoId = /^[0-9a-fA-F]{24}$/.test(pid);
+
+      // If this project is already in remoteProjects (by ID or title), or was deleted from Cloud, skip it
+      if (remoteIdSet.has(pid)) {
+        return;
+      }
+      if (remoteFetched && isMongoId) {
+        staleLocalIds.push(p.id);
+        return;
+      }
+      if (normTitle && normTitle !== "અનામી વાર્તા પ્રોજેક્ટ" && remoteTitleSet.has(normTitle)) {
+        staleLocalIds.push(p.id);
+        return;
+      }
+
       const key =
         normTitle && normTitle !== "અનામી વાર્તા પ્રોજેક્ટ"
           ? `title_${normTitle}`
-          : `id_${p.id}`;
+          : `id_${pid}`;
 
       if (!map.has(key)) {
         map.set(key, p);
       }
     });
+
+    // Clean up stale/duplicate local IndexedDB entries so Mobile stays 100% in sync with Cloud
+    if (remoteFetched && staleLocalIds.length > 0 && db) {
+      try {
+        const cleanTx = db.transaction(STORE_PROJECTS, "readwrite");
+        const cleanStore = cleanTx.objectStore(STORE_PROJECTS);
+        staleLocalIds.forEach((sid) => {
+          try {
+            cleanStore.delete(sid);
+          } catch (e) {}
+        });
+      } catch (e) {}
+    }
 
     const combined = Array.from(map.values()).sort(
       (a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0)
