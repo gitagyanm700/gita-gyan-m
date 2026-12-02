@@ -97,6 +97,9 @@ export default function StoryVideoCreator() {
   const [scenes, setScenes] = useState(INITIAL_SCENES);
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [autoSaveStatus, setAutoSaveStatus] = useState("idle"); // "idle" | "saving" | "saved" | "local" | "error"
+  const [titleError, setTitleError] = useState(false);
+
+  const titleInputRef = useRef(null);
 
   const activeProjectIdRef = useRef(activeProjectId);
   const isAutoSavingRef = useRef(false);
@@ -462,9 +465,22 @@ export default function StoryVideoCreator() {
     return promise;
   }
 
-  // Create New Project (auto-saves current project to My Projects, then resets to blank project)
+  // Create New Project (requires title if current project has content; auto-saves, then resets)
   async function handleNewProject() {
     stopAudioPreview();
+
+    const hadContent =
+      hasProjectContent || Boolean(activeProjectIdRef.current && title.trim().length > 0);
+
+    if (hadContent && !title.trim()) {
+      setTitleError(true);
+      setToastMsg("કૃપા કરીને પહેલા 'વિડીયો / વાર્તાનું શીર્ષક' બોક્સ ભરો!");
+      if (titleInputRef.current) {
+        titleInputRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+        setTimeout(() => titleInputRef.current?.focus(), 180);
+      }
+      return;
+    }
 
     if (autoSaveTimerRef.current) {
       clearTimeout(autoSaveTimerRef.current);
@@ -475,8 +491,6 @@ export default function StoryVideoCreator() {
       await inFlightSavePromiseRef.current;
     }
 
-    const hadContent =
-      hasProjectContent || Boolean(activeProjectIdRef.current && title.trim().length > 0);
     const shouldSaveBeforeReset =
       hadContent && (isDirtyRef.current || !activeProjectIdRef.current);
     if (shouldSaveBeforeReset) {
@@ -1230,12 +1244,20 @@ export default function StoryVideoCreator() {
           <div className="studio-settings-grid">
             {/* Title */}
             <div className="studio-field">
-              <label>વિડીયો / વાર્તાનું શીર્ષક</label>
+              <label>
+                વિડીયો / વાર્તાનું શીર્ષક <span className="required-star">*</span>
+              </label>
               <input
+                ref={titleInputRef}
                 type="text"
-                className="studio-input"
+                className={`studio-input ${titleError ? "input-error" : ""}`}
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  if (titleError && e.target.value.trim()) {
+                    setTitleError(false);
+                  }
+                }}
                 placeholder="વાર્તાનું નામ દાખલ કરો..."
               />
             </div>
