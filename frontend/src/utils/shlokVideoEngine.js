@@ -2068,13 +2068,13 @@ export async function createShlokVideoRenderer({
 
     ctx.drawImage(img, drawX, drawY, drawW, drawH);
 
-    // Vignette gradient
+    // Vignette gradient (keep center 100% clear & vibrant; subtle top/bottom edges for HUD legibility)
     const grad = ctx.createLinearGradient(0, 0, 0, height);
-    grad.addColorStop(0, "rgba(4, 10, 26, 0.70)");
-    grad.addColorStop(0.20, "rgba(4, 10, 26, 0.35)");
-    grad.addColorStop(0.60, "rgba(4, 10, 26, 0.35)");
-    grad.addColorStop(0.85, "rgba(3, 7, 20, 0.75)");
-    grad.addColorStop(1, "rgba(2, 5, 15, 0.95)");
+    grad.addColorStop(0, "rgba(4, 10, 26, 0.55)");
+    grad.addColorStop(0.20, "rgba(4, 10, 26, 0)");
+    grad.addColorStop(0.60, "rgba(4, 10, 26, 0)");
+    grad.addColorStop(0.85, "rgba(3, 7, 20, 0.65)");
+    grad.addColorStop(1, "rgba(2, 5, 15, 0.90)");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, width, height);
 
