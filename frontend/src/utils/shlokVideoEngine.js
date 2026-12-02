@@ -527,7 +527,7 @@ export function detectShlokScenes(shlok, cloudPool = null) {
     ];
   }
 
-  // Select EXACTLY 10 distinct images for this video (unique combination for every shloka)
+  // Select EXACTLY 15 distinct images for this video (unique combination for every shloka)
   let video10Shots = [];
   if (cloudPool && Array.isArray(cloudPool) && cloudPool.length > 0) {
     // Deterministic pseudo-random shuffle per shloka so every single video has a completely unique mix
@@ -541,7 +541,7 @@ export function detectShlokScenes(shlok, cloudPool = null) {
       const j = Math.floor(random() * (i + 1));
       [pool[i], pool[j]] = [pool[j], pool[i]];
     }
-    video10Shots = pool.slice(0, 10);
+    video10Shots = pool.slice(0, 15);
   } else {
     const combinedDefaults = [
       ...scene1Shots,
@@ -554,14 +554,17 @@ export function detectShlokScenes(shlok, cloudPool = null) {
       SCENE_IMAGES.krishnaVishwaroop,
       SCENE_IMAGES.guidanceMentor,
       SCENE_IMAGES.duryodhanaDrona,
+      SCENE_IMAGES.dhritarashtraPalace,
+      SCENE_IMAGES.kurukshetraConch,
+      SCENE_IMAGES.arjunaGrief,
     ];
-    video10Shots = [...new Set(combinedDefaults)].filter(Boolean).slice(0, 10);
+    video10Shots = [...new Set(combinedDefaults)].filter(Boolean).slice(0, 15);
   }
 
-  // Assign distinct slices of these 10 images to scenes
+  // Assign distinct slices of these 15 images to scenes
   scene1Shots = video10Shots.slice(0, 3);
-  scene2Shots = video10Shots.slice(3, 5);
-  scene3Shots = video10Shots.slice(5, 10);
+  scene2Shots = video10Shots.slice(3, 6);
+  scene3Shots = video10Shots.slice(6, 15);
 
   return {
     video10Shots,
@@ -1820,11 +1823,11 @@ export async function createShlokVideoRenderer({
   const imgScene3Shots = (scenes.scene3Shots || []).map((src) => imageMap[src]).filter(Boolean);
   const imgLogo = imageMap[SCENE_IMAGES.logo];
 
-  // Exactly 10 distinct images for this video (never more than 10; repeats in loop when finished)
+  // Up to 15 distinct images for this video (repeats in loop after 15 images)
   const allVideoShots = (scenes.video10Shots || [...imgScene1Shots, ...imgScene2Shots, ...imgScene3Shots])
     .map((src) => (typeof src === "string" ? imageMap[src] : src))
     .filter(Boolean)
-    .slice(0, 10);
+    .slice(0, 15);
 
   const viralHook = getShlokViralHook(shlok, lang, chNum, sNum);
   const outroCta = getVariedOutroCTA(lang, chNum, sNum);
@@ -1872,13 +1875,11 @@ export async function createShlokVideoRenderer({
   const tScene3End = tScene3Start + d3;
   const totalDuration = tScene3End + OUTRO_DURATION;
 
-  const bgmBuf = createDevotionalBgmBuffer(audioCtx, totalDuration, [
-    0.04,
-    tIntroEnd,
-    tScene2Start,
-    tScene3Start,
-    tScene3End,
-  ]);
+  const chimeTimes = [];
+  for (let ct = 0.04; ct < totalDuration; ct += 3.0) {
+    chimeTimes.push(ct);
+  }
+  const bgmBuf = createDevotionalBgmBuffer(audioCtx, totalDuration, chimeTimes);
 
   // 4. Extract and CLEAN texts based on selected language (Zero HTML tags!)
   const sanskritLines = getSanskritLines(shlok, sNum);
@@ -2082,27 +2083,16 @@ export async function createShlokVideoRenderer({
 
   /**
    * DYNAMIC 9:16 MULTI-SHOT BACKGROUND MONTAGE
-   * User requirements:
-   * - First 9 seconds: image changes every 3 seconds (0s to 3s, 3s to 6s, 6s to 9s)
-   * - After 9 seconds: image changes every 5 seconds (9s to 14s, 14s to 19s, 19s to 24s, ...)
-   * - Exactly 10 images per video: once all 10 images are shown, they repeat in loop (no extra images!)
-   * Smooth Ken-Burns zoom + 0.55s cross-dissolve between shots.
+   * - Every image changes every 3 seconds throughout the entire video
+   * - Uses 15 distinct images per video, then repeats in a smooth loop
+   * - Smooth Ken-Burns zoom + 0.45s cross-dissolve between shots
    */
   function getShotInfo(t) {
-    if (t < 9.0) {
-      const shotDur = 3.0;
-      const idx = Math.max(0, Math.floor(t / shotDur));
-      const shotStart = idx * shotDur;
-      const shotElapsed = t - shotStart;
-      return { idx, shotDur, shotElapsed };
-    } else {
-      const shotDur = 5.0;
-      const past9 = t - 9.0;
-      const idx = 3 + Math.max(0, Math.floor(past9 / shotDur));
-      const shotStart = 9.0 + (idx - 3) * shotDur;
-      const shotElapsed = t - shotStart;
-      return { idx, shotDur, shotElapsed };
-    }
+    const shotDur = 3.0;
+    const idx = Math.max(0, Math.floor(t / shotDur));
+    const shotStart = idx * shotDur;
+    const shotElapsed = t - shotStart;
+    return { idx, shotDur, shotElapsed };
   }
 
   function drawDynamicMultiShotBackground(t) {
