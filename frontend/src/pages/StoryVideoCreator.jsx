@@ -939,7 +939,7 @@ export default function StoryVideoCreator() {
 
   function startPreviewPlayback(fromTime = 0) {
     if (!previewRendererRef.current) return;
-    const { audioCtx, loadedScenes, totalDuration, renderFrame } = previewRendererRef.current;
+    const { audioCtx, loadedScenes, bgmBuf, totalDuration, renderFrame } = previewRendererRef.current;
 
     stopPreviewAudio();
 
@@ -949,6 +949,19 @@ export default function StoryVideoCreator() {
 
     const now = audioCtx.currentTime;
     const sources = [];
+
+    // Schedule soothing storytelling BGM for preview
+    if (bgmBuf && fromTime < totalDuration) {
+      try {
+        const bgmSrc = audioCtx.createBufferSource();
+        bgmSrc.buffer = bgmBuf;
+        bgmSrc.connect(audioCtx.destination);
+        bgmSrc.start(now, Math.max(0, fromTime));
+        sources.push(bgmSrc);
+      } catch (e) {
+        console.warn("Preview BGM schedule warning:", e);
+      }
+    }
 
     loadedScenes.forEach((sc) => {
       if (sc.audioBuffer && fromTime < sc.endTime) {

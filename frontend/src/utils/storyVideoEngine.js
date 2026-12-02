@@ -327,6 +327,72 @@ export function createSilentBuffer(audioCtx, durationSec = 3) {
 }
 
 /**
+ * Synthesize soothing Indian Storytelling BGM (Warm Tanpura Drone + Gentle Raag Bhupali Flute/Sitar Notes + Soft Scene Chimes)
+ * Runs dynamically for any story length (new stories & all previously saved old projects) without overpowering voiceover.
+ */
+function createStorytellingBgmBuffer(audioCtx, durationSec, sceneStartTimes = []) {
+  const rate = audioCtx.sampleRate || 44100;
+  const totalSamples = Math.max(1, Math.floor(rate * durationSec));
+  const buf = audioCtx.createBuffer(1, totalSamples, rate);
+  const data = buf.getChannelData(0);
+
+  // 1. Warm Tanpura / Harmonium-like drone (Sa - Pa - Sa)
+  const f1 = 130.81;
+  const f2 = 196.0;
+  const f3 = 261.63;
+
+  for (let i = 0; i < totalSamples; i++) {
+    const t = i / rate;
+    const fadeIn = Math.min(1, t / 0.9);
+    const fadeOut = Math.min(1, Math.max(0, (durationSec - t) / 1.4));
+    const breath = 0.76 + 0.24 * Math.sin(2 * Math.PI * 0.16 * t);
+
+    const drone =
+      0.52 * Math.sin(2 * Math.PI * f1 * t) +
+      0.30 * Math.sin(2 * Math.PI * f2 * t) +
+      0.18 * Math.sin(2 * Math.PI * f3 * t);
+
+    data[i] = drone * 0.038 * fadeIn * fadeOut * breath;
+  }
+
+  // 2. Gentle Raag Bhupali melodic notes (C4, D4, E4, G4, A4, C5) every ~2.1s
+  const melodyNotes = [261.63, 293.66, 329.63, 392.0, 440.0, 392.0, 329.63, 293.66, 329.63, 392.0, 523.25, 440.0];
+  const noteStepSec = 2.1;
+  let noteIdx = 0;
+  for (let nt = 0.25; nt < durationSec - 0.8; nt += noteStepSec) {
+    const freq = melodyNotes[noteIdx % melodyNotes.length];
+    noteIdx++;
+    const startIdx = Math.floor(nt * rate);
+    const noteLen = Math.min(totalSamples - startIdx, Math.floor(rate * 1.9));
+    for (let j = 0; j < noteLen; j++) {
+      const dt = j / rate;
+      const env = Math.sin(Math.min(1, dt / 0.18) * (Math.PI / 2)) * Math.exp(-dt * 1.9);
+      const tone =
+        0.75 * Math.sin(2 * Math.PI * freq * dt) +
+        0.25 * Math.sin(2 * Math.PI * (freq * 2) * dt);
+      data[startIdx + j] = Math.max(-0.95, Math.min(0.95, data[startIdx + j] + tone * env * 0.032));
+    }
+  }
+
+  // 3. Soft temple chime at each scene transition
+  sceneStartTimes.forEach((ct) => {
+    if (typeof ct !== "number" || ct < 0 || ct >= durationSec) return;
+    const startIdx = Math.floor(ct * rate);
+    const chimeLen = Math.min(totalSamples - startIdx, Math.floor(rate * 1.2));
+    for (let j = 0; j < chimeLen; j++) {
+      const dt = j / rate;
+      const env = Math.exp(-dt * 3.8) * Math.min(1, dt / 0.015);
+      const bell =
+        0.65 * Math.sin(2 * Math.PI * 523.25 * dt) +
+        0.35 * Math.sin(2 * Math.PI * 1046.5 * dt);
+      data[startIdx + j] = Math.max(-0.95, Math.min(0.95, data[startIdx + j] + bell * env * 0.042));
+    }
+  });
+
+  return buf;
+}
+
+/**
  * Load HTMLImageElement from Blob URL or Image URL
  */
 export function loadImg(src) {
@@ -619,6 +685,12 @@ export async function createStoryVideoRenderer({
 
   const totalDuration = currentClock + OUTRO_DUR;
 
+  const bgmBuf = createStorytellingBgmBuffer(
+    audioCtx,
+    totalDuration,
+    loadedScenes.map((sc) => sc.startTime)
+  );
+
   // Pre-calculate wrapped Header Pill dimensions so long titles expand the box cleanly without overlapping logo
   const pillW = isPortrait ? width - 80 : Math.min(width - 80, 580);
   const pillX = 40;
@@ -887,6 +959,7 @@ export async function createStoryVideoRenderer({
     canvas,
     audioCtx,
     loadedScenes,
+    bgmBuf,
     totalDuration,
     renderFrame,
     close,
@@ -917,7 +990,7 @@ async function exportStoryVideoMediaRecorder({
     onProgress,
   });
 
-  const { canvas, audioCtx, loadedScenes, totalDuration, renderFrame, close } = renderer;
+  const { canvas, audioCtx, loadedScenes, bgmBuf, totalDuration, renderFrame, close } = renderer;
 
   onProgress({ stage: "recording", percent: 0, message: "વિડીયો રેકોર્ડિંગ શરૂ થઈ રહ્યું છે..." });
 
@@ -1062,6 +1135,12 @@ async function exportStoryVideoMediaRecorder({
       if (stopped || recorder.state !== "recording") return;
 
       const startTime = audioCtx.currentTime + 0.05;
+      if (bgmBuf) {
+        const bgmSource = audioCtx.createBufferSource();
+        bgmSource.buffer = bgmBuf;
+        bgmSource.connect(destNode);
+        bgmSource.start(startTime);
+      }
       loadedScenes.forEach((sc) => {
         if (sc.audioBuffer) {
           const source = audioCtx.createBufferSource();
