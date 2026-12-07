@@ -568,13 +568,13 @@ function drawKenBurnsCover(ctx, img, width, height, progress, shotIdx = 0) {
 
   ctx.drawImage(img, drawX, drawY, drawW, drawH);
 
-  // Cinematic Vignette gradient
+  // Cinematic Vignette gradient (center 100% clear & vibrant; subtle top/bottom edges for header & subtitle card legibility)
   const grad = ctx.createLinearGradient(0, 0, 0, height);
-  grad.addColorStop(0, "rgba(3, 8, 22, 0.65)");
-  grad.addColorStop(0.2, "rgba(3, 8, 22, 0.25)");
-  grad.addColorStop(0.65, "rgba(3, 8, 22, 0.25)");
-  grad.addColorStop(0.85, "rgba(2, 6, 18, 0.75)");
-  grad.addColorStop(1, "rgba(1, 4, 12, 0.95)");
+  grad.addColorStop(0, "rgba(3, 8, 22, 0.50)");
+  grad.addColorStop(0.2, "rgba(3, 8, 22, 0)");
+  grad.addColorStop(0.65, "rgba(3, 8, 22, 0)");
+  grad.addColorStop(0.85, "rgba(2, 6, 18, 0.65)");
+  grad.addColorStop(1, "rgba(1, 4, 12, 0.90)");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
 
