@@ -1832,30 +1832,44 @@ export async function createShlokVideoRenderer({
   const viralHook = getShlokViralHook(shlok, lang, chNum, sNum);
   const outroCta = getVariedOutroCTA(lang, chNum, sNum);
 
-  const outroWebsiteVoiceByLang = {
-    gu: "આ વિડીયો સેવ અને શેર કરો, અને વધુ ગીતા જ્ઞાન માટે બાયોમાં આપેલી લિંક પરથી અમારી વેબસાઇટની મુલાકાત જરૂર લો.",
-    hi: "इस वीडियो को सेव और शेयर करें, और अधिक गीता ज्ञान के लिए बायो में दिए गए लिंक से हमारी वेबसाइट पर जरूर जाएं.",
-    en: "Save and share this video, and visit our website from the link in bio for more Gita wisdom.",
+  const websiteMessagePromptByLang = {
+    gu: "આ શ્લોકનો સંદેશ સમજવા માટે આજે જ અમારી બાયોમાં આપેલી વેબસાઇટની મુલાકાત લો.",
+    hi: "इस श्लोक का संदेश समझने के लिए आज ही हमारे बायो में दी गई वेबसाइट पर जाएं.",
+    en: "To understand the life message of this shloka, visit our website from the link in bio today.",
+  };
+  const websiteMessageBadgeByLang = {
+    gu: "દિવ્ય ગીતા સંદેશ",
+    hi: "दिव्य गीता संदेश",
+    en: "Gita Life Message",
+  };
+  const websiteMessagePrompt =
+    websiteMessagePromptByLang[lang] || websiteMessagePromptByLang.gu;
+
+  const outroSaveShareVoiceByLang = {
+    gu: "આ વિડીયો સેવ અને મિત્રો સાથે શેર જરૂર કરો.",
+    hi: "इस वीडियो को सेव और मित्रों के साथ शेयर जरूर करें.",
+    en: "Save and share this video with your friends.",
   };
 
   const hookSpeechText = cleanTextForTts(`${viralHook.headline}`);
+  const msgSpeechText = cleanTextForTts(websiteMessagePrompt);
   const outroSpeechText = cleanTextForTts(
-    `${outroCta.speech} ${outroWebsiteVoiceByLang[lang] || outroWebsiteVoiceByLang.gu}`
+    `${outroCta.speech} ${outroSaveShareVoiceByLang[lang] || outroSaveShareVoiceByLang.gu}`
   );
 
-  // 3. Preload audio tracks for all 3 scenes + spoken Hook & Outro CTA
-  onProgress({ stage: "audio", percent: 30, message: "શ્લોક, પ્રશ્ન હુક, અનુવાદ અને સંદેશ ઓડિયો તૈયાર થઈ રહ્યો છે..." });
+  // 3. Preload audio tracks (Hook -> Sanskrit Shloka -> Meaning -> Short Website Message -> CTA Outro)
+  onProgress({ stage: "audio", percent: 30, message: "શ્લોક, પ્રશ્ન હુક, અર્થ અને CTA ઓડિયો તૈયાર થઈ રહ્યો છે..." });
   const [saBufRaw, trBufRaw, msgBufRaw, hookBufRaw, outroBufRaw] = await Promise.all([
     fetchAudioBuffer(audioCtx, chNum, sNum, "sanskrit", "sa"),
     fetchAudioBuffer(audioCtx, chNum, sNum, "translation", lang),
-    fetchAudioBuffer(audioCtx, chNum, sNum, "message", lang),
+    fetchSceneAudio(audioCtx, msgSpeechText, lang, "male", "+12%").catch(() => null),
     fetchSceneAudio(audioCtx, hookSpeechText, lang, "male", "+12%").catch(() => null),
     fetchSceneAudio(audioCtx, outroSpeechText, lang, "male", "+14%").catch(() => null),
   ]);
 
   const saBuf = saBufRaw || createSilentBuffer(audioCtx, 6);
   const trBuf = trBufRaw || createSilentBuffer(audioCtx, 8);
-  const msgBuf = msgBufRaw || createSilentBuffer(audioCtx, 12);
+  const msgBuf = msgBufRaw || createSilentBuffer(audioCtx, 4.5);
   const hookBuf = hookBufRaw || null;
   const outroBuf = outroBufRaw || null;
 
@@ -1893,16 +1907,15 @@ export async function createShlokVideoRenderer({
       : shlok.translation || "";
   const cleanTranslationText = cleanHtmlText(rawTranslation);
 
-  const rawMessage =
-    lang === "hi"
-      ? shlok.messageHi || shlok.message
-      : lang === "en"
-      ? shlok.messageEn || shlok.message
-      : shlok.message || "";
-
-  // Parse Gita Life Message into sequential Point 1 -> Point 2 -> Example
-  const msgSections = parseMessageSections(rawMessage, lang);
-  const cleanMessageText = msgSections.map((s) => s.text).join(" ");
+  // Scene 3: Short Website Visit prompt instead of full lengthy life message (keeps video short & punchy)
+  const msgSections = [
+    {
+      badge: websiteMessageBadgeByLang[lang] || websiteMessageBadgeByLang.gu,
+      text: websiteMessagePrompt,
+      isExample: false,
+    },
+  ];
+  const cleanMessageText = websiteMessagePrompt;
 
   const chapterName = cleanHtmlText(
     lang === "hi"
@@ -1991,7 +2004,7 @@ export async function createShlokVideoRenderer({
       msgBadge: "દિવ્ય ગીતા સંદેશ",
       step1: "૧. શ્લોક",
       step2: "૨. અર્થ",
-      step3: "૩. જીવન સંદેશ",
+      step3: "૩. ખાસ સંદેશ",
       outroTop: "॥ ૐ શ્રીકૃષ્ણાર્પણમસ્તુ ॥",
       outroBottom: "શ્રીમદ્ભગવદ્ગીતા • Gita Gyan",
       ctaComment: outroCta.comment,
@@ -2007,7 +2020,7 @@ export async function createShlokVideoRenderer({
       msgBadge: "दिव्य गीता संदेश",
       step1: "१. श्लोक",
       step2: "२. अर्थ",
-      step3: "३. जीवन संदेश",
+      step3: "३. खास संदेश",
       outroTop: "॥ ॐ श्रीकृष्णार्पणमस्तु ॥",
       outroBottom: "श्रीमद्भगवद्गीता • Gita Gyan",
       ctaComment: outroCta.comment,
@@ -2023,7 +2036,7 @@ export async function createShlokVideoRenderer({
       msgBadge: "Gita Life Message",
       step1: "1. Shloka",
       step2: "2. Meaning",
-      step3: "3. Life Lesson",
+      step3: "3. Full Message",
       outroTop: "॥ Om Tat Sat ॥",
       outroBottom: "Bhagavad Gita • Gita Gyan",
       ctaComment: outroCta.comment,
