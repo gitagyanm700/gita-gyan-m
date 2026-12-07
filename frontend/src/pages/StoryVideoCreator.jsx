@@ -910,6 +910,59 @@ export default function StoryVideoCreator() {
     setPreviewImageModal(null);
   }
 
+  async function handleDownloadSceneImage(imageSrc, sceneTitle) {
+    if (!imageSrc) return;
+    const safeName =
+      (sceneTitle || "story_scene")
+        .replace(/[^a-zA-Z0-9\u0A80-\u0AFF\u0900-\u097F_-]+/g, "_")
+        .replace(/^_+|_+$/g, "") || "story_scene";
+    const filename = `${safeName}_${Date.now()}.jpg`;
+
+    try {
+      if (imageSrc.startsWith("blob:") || imageSrc.startsWith("data:")) {
+        const a = document.createElement("a");
+        a.href = imageSrc;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setToastMsg("ફોટો ડાઉનલોડ થઈ રહ્યો છે...");
+        return;
+      }
+
+      const res = await fetch(imageSrc, { mode: "cors" });
+      if (res.ok) {
+        const blob = await res.blob();
+        const ext = blob.type?.includes("png") ? "png" : blob.type?.includes("webp") ? "webp" : "jpg";
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = blobUrl;
+        a.download = `${safeName}_${Date.now()}.${ext}`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
+        setToastMsg("ફોટો ડાઉનલોડ થઈ ગયો છે!");
+        return;
+      }
+    } catch (e) {
+      console.warn("Direct blob download fallback:", e);
+    }
+
+    // Fallback: force Cloudinary attachment download or open in new tab
+    const downloadUrl = imageSrc.includes("res.cloudinary.com") && imageSrc.includes("/upload/")
+      ? imageSrc.replace("/upload/", "/upload/fl_attachment/")
+      : imageSrc;
+    const a = document.createElement("a");
+    a.href = downloadUrl;
+    a.download = filename;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
   // Scene CRUD
   function addScene() {
     const newId = `sc_${Date.now()}`;
@@ -2144,6 +2197,20 @@ export default function StoryVideoCreator() {
                 >
                   <Upload size={16} />
                   <span>ચિત્ર બદલો</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="lightbox-action-btn download"
+                  onClick={() =>
+                    handleDownloadSceneImage(
+                      previewImageModal.imageSrc,
+                      previewImageModal.sceneTitle
+                    )
+                  }
+                >
+                  <Download size={16} />
+                  <span>ચિત્ર ડાઉનલોડ</span>
                 </button>
 
                 <button

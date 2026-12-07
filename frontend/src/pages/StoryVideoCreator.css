@@ -456,6 +456,12 @@
   color: #0b152d;
 }
 
+.lightbox-action-btn.download {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(52, 211, 153, 0.5);
+  color: #6ee7b7;
+}
+
 .lightbox-action-btn.remove {
   background: rgba(239, 68, 68, 0.16);
   border-color: rgba(248, 113, 113, 0.45);
