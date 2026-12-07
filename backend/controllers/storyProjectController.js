@@ -110,6 +110,11 @@ exports.saveProject = async (req, res) => {
       scenesArray.map(async (sc, i) => {
         let imgUrl = sc.imageSrc || null;
 
+        // Never store device-local blob: URLs in MongoDB (they break on other devices)
+        if (imgUrl && typeof imgUrl === "string" && imgUrl.startsWith("blob:")) {
+          imgUrl = null;
+        }
+
         // If user uploaded a new image as base64 data URL, upload to Cloudinary
         if (imgUrl && typeof imgUrl === "string" && imgUrl.startsWith("data:image")) {
           try {

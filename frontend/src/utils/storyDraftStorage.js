@@ -394,6 +394,11 @@ export async function saveStoryProject({
           if (compressed) imgSrc = compressed;
         }
 
+        // Never send device-local blob: URLs to MongoDB if compression failed
+        if (imgSrc && typeof imgSrc === "string" && imgSrc.startsWith("blob:")) {
+          imgSrc = null;
+        }
+
         return {
           id: s.id,
           sceneTitle: s.sceneTitle || "",
@@ -424,11 +429,19 @@ export async function saveStoryProject({
 
     const isCloudSuccess = Boolean(apiRes && apiRes.success && apiRes.project);
     const savedId = apiRes?.project?.id || apiRes?.project?._id || id || `proj_${Date.now()}`;
+    const cloudScenes = Array.isArray(apiRes?.project?.scenes) ? apiRes.project.scenes : null;
 
-    // 3. Also update local IndexedDB cache
+    // 3. Also update local IndexedDB cache (preferring permanent Cloudinary HTTPS URLs from cloudScenes)
     const db = await openDB();
     if (db) {
-      const serializable = await serializeScenes(scenes);
+      const scenesWithCloudUrls = (scenes || []).map((s, idx) => {
+        const cloudUrl = cloudScenes?.[idx]?.imageSrc;
+        if (cloudUrl && typeof cloudUrl === "string" && cloudUrl.startsWith("http")) {
+          return { ...s, imageSrc: cloudUrl };
+        }
+        return s;
+      });
+      const serializable = await serializeScenes(scenesWithCloudUrls);
       const firstImgScene = serializable.find((s) => s.imageBlob instanceof Blob);
       const thumbnailBlob = firstImgScene ? firstImgScene.imageBlob : null;
 
@@ -462,6 +475,7 @@ export async function saveStoryProject({
       success: true,
       id: savedId,
       syncedToCloud: isCloudSuccess,
+      scenes: cloudScenes,
       message: isCloudSuccess
         ? "તમામ એડમિન અને તમામ ડિવાઇસ (મોબાઇલ & કોમ્પ્યુટર) માટે સફળતાપૂર્વક સાચવવામાં આવ્યો છે!"
         : (apiRes?.error ? `ક્લાઉડ સર્વર: ${apiRes.error}` : "પ્રોજેક્ટ લોકલ બ્રાઉઝરમાં સાચવાયો છે (ક્લાઉડ સર્વર સાથે કનેક્ટ થઈ શક્યું નથી)."),

@@ -98,8 +98,11 @@ export default function StoryVideoCreator() {
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [autoSaveStatus, setAutoSaveStatus] = useState("idle"); // "idle" | "saving" | "saved" | "local" | "error"
   const [titleError, setTitleError] = useState(false);
+  const [previewImageModal, setPreviewImageModal] = useState(null); // { sceneId, imageSrc, sceneTitle }
+  const [brokenImgIds, setBrokenImgIds] = useState({});
 
   const titleInputRef = useRef(null);
+  const changeImageInputRef = useRef(null);
 
   const activeProjectIdRef = useRef(activeProjectId);
   const isAutoSavingRef = useRef(false);
@@ -478,6 +481,45 @@ export default function StoryVideoCreator() {
               localStorage.setItem("story_creator_active_project_id", res.id);
             } catch (e) {}
           }
+          // Replace local blob: URLs with permanent Cloudinary HTTPS URLs returned by server (without marking dirty)
+          if (Array.isArray(res.scenes) && res.scenes.length > 0) {
+            let updatedAny = false;
+            setScenes((prev) =>
+              prev.map((sc, idx) => {
+                const cloudUrl = res.scenes[idx]?.imageSrc;
+                if (
+                  cloudUrl &&
+                  typeof cloudUrl === "string" &&
+                  cloudUrl.startsWith("http") &&
+                  sc.imageSrc !== cloudUrl &&
+                  (!sc.imageSrc || sc.imageSrc.startsWith("blob:") || sc.imageSrc.startsWith("data:"))
+                ) {
+                  updatedAny = true;
+                  return { ...sc, imageSrc: cloudUrl };
+                }
+                return sc;
+              })
+            );
+            if (updatedAny) {
+              suppressAutoSaveRef.current = true;
+              const updatedSnapScenes = (snap.scenes || []).map((sc, idx) => {
+                const cloudUrl = res.scenes[idx]?.imageSrc;
+                if (
+                  cloudUrl &&
+                  typeof cloudUrl === "string" &&
+                  cloudUrl.startsWith("http") &&
+                  (!sc.imageSrc || sc.imageSrc.startsWith("blob:") || sc.imageSrc.startsWith("data:"))
+                ) {
+                  return { ...sc, imageSrc: cloudUrl };
+                }
+                return sc;
+              });
+              lastSavedSignatureRef.current = computeProjectSignature({
+                ...snap,
+                scenes: updatedSnapScenes,
+              });
+            }
+          }
           setAutoSaveStatus(res.syncedToCloud ? "saved" : "local");
           refreshProjectsList();
           return res;
@@ -829,6 +871,13 @@ export default function StoryVideoCreator() {
     // Create in-memory Blob URL for instant canvas display & keep file Blob for IndexedDB persistence
     const objectUrl = URL.createObjectURL(file);
 
+    setBrokenImgIds((prev) => {
+      if (!prev[sceneId]) return prev;
+      const next = { ...prev };
+      delete next[sceneId];
+      return next;
+    });
+
     setScenes((prev) =>
       prev.map((sc) => {
         if (sc.id === sceneId) {
@@ -840,6 +889,25 @@ export default function StoryVideoCreator() {
         return sc;
       })
     );
+
+    setPreviewImageModal((prev) =>
+      prev && prev.sceneId === sceneId ? { ...prev, imageSrc: objectUrl } : prev
+    );
+  }
+
+  function handleRemoveSceneImage(sceneId) {
+    setScenes((prev) =>
+      prev.map((sc) => {
+        if (sc.id === sceneId) {
+          if (sc.imageSrc && sc.imageSrc.startsWith("blob:")) {
+            URL.revokeObjectURL(sc.imageSrc);
+          }
+          return { ...sc, imageSrc: null, imageBlob: null };
+        }
+        return sc;
+      })
+    );
+    setPreviewImageModal(null);
   }
 
   // Scene CRUD
@@ -1464,33 +1532,61 @@ export default function StoryVideoCreator() {
               </div>
 
               <div className="scene-body">
-                {/* Image Dropzone */}
+                {/* Image Dropzone / Large Preview Trigger */}
                 <div className="scene-image-box">
-                  <label
-                    className={`image-dropzone ${aspectRatio === "16:9" ? "landscape-preview" : ""}`}
-                  >
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => handleImageUpload(scene.id, e.target.files?.[0])}
-                    />
-                    {scene.imageSrc ? (
-                      <>
-                        <img
-                          src={scene.imageSrc}
-                          alt={`Scene ${idx + 1}`}
-                          className="image-preview-img"
-                        />
-                        <div className="change-img-overlay">ચિત્ર બદલો</div>
-                      </>
-                    ) : (
+                  {scene.imageSrc && !brokenImgIds[scene.id] ? (
+                    <div
+                      className={`image-dropzone has-image ${aspectRatio === "16:9" ? "landscape-preview" : ""}`}
+                      onClick={() =>
+                        setPreviewImageModal({
+                          sceneId: scene.id,
+                          imageSrc: scene.imageSrc,
+                          sceneTitle: scene.sceneTitle || `સીન #${idx + 1}`,
+                        })
+                      }
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setPreviewImageModal({
+                            sceneId: scene.id,
+                            imageSrc: scene.imageSrc,
+                            sceneTitle: scene.sceneTitle || `સીન #${idx + 1}`,
+                          });
+                        }
+                      }}
+                      title="ફોટો મોટો જોવા અને બદલવા માટે ક્લિક કરો"
+                    >
+                      <img
+                        src={scene.imageSrc}
+                        alt={`Scene ${idx + 1}`}
+                        className="image-preview-img"
+                        onError={() =>
+                          setBrokenImgIds((prev) => ({ ...prev, [scene.id]: true }))
+                        }
+                      />
+                      <div className="change-img-overlay">🔍 મોટું જુઓ / બદલો</div>
+                    </div>
+                  ) : (
+                    <label
+                      className={`image-dropzone ${aspectRatio === "16:9" ? "landscape-preview" : ""}`}
+                    >
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => {
+                          handleImageUpload(scene.id, e.target.files?.[0]);
+                          e.target.value = "";
+                        }}
+                      />
                       <div className="dropzone-placeholder">
                         <ImageIcon size={28} />
-                        <span>ચિત્ર પસંદ કરો</span>
+                        <span>{brokenImgIds[scene.id] ? "ફરી ચિત્ર પસંદ કરો" : "ચિત્ર પસંદ કરો"}</span>
                         <small>({aspectRatio} ફિટ)</small>
                       </div>
-                    )}
-                  </label>
+                    </label>
+                  )}
                 </div>
 
                 {/* Script Box */}
@@ -1990,6 +2086,81 @@ export default function StoryVideoCreator() {
                   onClick={() => setShowProjectsModal(false)}
                 >
                   બંધ કરો
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Large Scene Image Preview & Change Modal */}
+      {previewImageModal &&
+        createPortal(
+          <div
+            className="scene-image-lightbox-backdrop"
+            onClick={() => setPreviewImageModal(null)}
+          >
+            <div
+              className="scene-image-lightbox-card"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="scene-image-lightbox-header">
+                <span>🖼️ {previewImageModal.sceneTitle || "સીન ચિત્ર"}</span>
+                <button
+                  type="button"
+                  className="scene-image-lightbox-close"
+                  onClick={() => setPreviewImageModal(null)}
+                  title="બંધ કરો"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <img
+                src={previewImageModal.imageSrc}
+                alt={previewImageModal.sceneTitle || "Scene Preview"}
+                className="scene-image-lightbox-img"
+              />
+
+              <input
+                ref={changeImageInputRef}
+                type="file"
+                accept="image/*"
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file && previewImageModal?.sceneId) {
+                    handleImageUpload(previewImageModal.sceneId, file);
+                  }
+                  e.target.value = "";
+                }}
+              />
+
+              <div className="scene-image-lightbox-actions">
+                <button
+                  type="button"
+                  className="lightbox-action-btn change"
+                  onClick={() => changeImageInputRef.current?.click()}
+                >
+                  <Upload size={16} />
+                  <span>ચિત્ર બદલો</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="lightbox-action-btn remove"
+                  onClick={() => handleRemoveSceneImage(previewImageModal.sceneId)}
+                >
+                  <Trash2 size={16} />
+                  <span>ચિત્ર હટાવો</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="lightbox-action-btn close"
+                  onClick={() => setPreviewImageModal(null)}
+                >
+                  <span>બંધ કરો</span>
                 </button>
               </div>
             </div>
