@@ -247,7 +247,7 @@ export default function StoryVideoCreator() {
           localStorage.removeItem("story_creator_active_project_id");
         }
       } catch (e) {}
-    }, 400);
+    }, 150);
 
     return () => clearTimeout(timer);
   }, [title, lang, aspectRatio, subtitlePos, voice, videoStyle, scenes, activeProjectId, draftLoaded]);
@@ -511,7 +511,6 @@ export default function StoryVideoCreator() {
               })
             );
             if (updatedAny) {
-              suppressAutoSaveRef.current = true;
               const updatedSnapScenes = (snap.scenes || []).map((sc, idx) => {
                 const cloudUrl = res.scenes[idx]?.imageSrc;
                 if (

@@ -146,20 +146,75 @@ function normalizeVoiceGender(voice) {
   return "male";
 }
 
+/**
+ * Duration-preserving Overlap-Add (OLA) Pitch Shifter using Hann window.
+ * Gives every Baby & Cartoon voice a genuinely distinct vocal pitch while keeping exact speech timing.
+ */
+function shiftAudioBufferPitch(audioCtx, buffer, semitones = 0) {
+  if (!buffer || !semitones || Math.abs(semitones) < 0.1) return buffer;
+  try {
+    const pitchRatio = Math.pow(2, semitones / 12);
+    const sampleRate = buffer.sampleRate;
+    const numChannels = buffer.numberOfChannels;
+    const len = buffer.length;
+
+    const winSize = 1024;
+    const hopOut = 256; // 75% overlap -> Hann sum = 2.0
+    const hann = new Float32Array(winSize);
+    for (let i = 0; i < winSize; i++) {
+      hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (winSize - 1)));
+    }
+
+    const outBuf = audioCtx.createBuffer(numChannels, len, sampleRate);
+
+    for (let ch = 0; ch < numChannels; ch++) {
+      const input = buffer.getChannelData(ch);
+      const output = outBuf.getChannelData(ch);
+
+      for (let outStart = 0; outStart < len; outStart += hopOut) {
+        const halfInSpan = (winSize * pitchRatio) / 2;
+        const centerIn = outStart + winSize / 2;
+        const inOrigin = centerIn - halfInSpan;
+
+        for (let i = 0; i < winSize; i++) {
+          const outIdx = outStart + i;
+          if (outIdx >= len) break;
+
+          const inPos = inOrigin + i * pitchRatio;
+          if (inPos >= 0 && inPos < len - 1) {
+            const idx0 = Math.floor(inPos);
+            const frac = inPos - idx0;
+            const sample = input[idx0] * (1 - frac) + input[idx0 + 1] * frac;
+            output[outIdx] += sample * hann[i] * 0.5;
+          }
+        }
+      }
+    }
+
+    return outBuf;
+  } catch (e) {
+    return buffer;
+  }
+}
+
 export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male", customRate = null) {
   if (!text || !text.trim()) {
     return createSilentBuffer(audioCtx, 3);
   }
 
   const normalizedVoice = normalizeVoiceGender(voice);
-  const defaultRateByVoice = {
-    cartoon_chipmunk: "+18%",
-    cartoon_hero: "+16%",
-    cartoon_dadi: "+2%",
-    cartoon_dada: "+2%",
+  const voiceProfileMap = {
+    male: { apiVoice: "male", semitones: 0, rate: "+14%" },
+    female: { apiVoice: "female", semitones: 0, rate: "+14%" },
+    baby_girl: { apiVoice: "female", semitones: 5.5, rate: "+12%" },
+    baby_boy: { apiVoice: "male", semitones: 6.0, rate: "+12%" },
+    cartoon_chipmunk: { apiVoice: "female", semitones: 8.5, rate: "+18%" },
+    cartoon_hero: { apiVoice: "male", semitones: 3.5, rate: "+16%" },
+    cartoon_dadi: { apiVoice: "female", semitones: -2.8, rate: "+2%" },
+    cartoon_dada: { apiVoice: "male", semitones: -3.5, rate: "+2%" },
   };
-  const effectiveRate =
-    customRate || (lang === "sa" ? "+0%" : defaultRateByVoice[normalizedVoice] || "+14%");
+  const profile = voiceProfileMap[normalizedVoice] || voiceProfileMap.male;
+  const effectiveRate = customRate || (lang === "sa" ? "+0%" : profile.rate);
 
   // Pre-clean text: remove quotes, brackets, newlines, and awkward dashes that cause unnatural pauses between words/sentences
   const cleanSpeechText = text
@@ -213,7 +268,7 @@ export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male
           body: JSON.stringify({
             text: cleanSpeechText,
             lang: lang || "gu",
-            voice: normalizedVoice,
+            voice: profile.apiVoice,
             rate: effectiveRate,
           }),
           signal: ctrl.signal,
@@ -224,9 +279,13 @@ export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male
         if (res.ok) {
           const arrayBuffer = await res.arrayBuffer();
           if (arrayBuffer && arrayBuffer.byteLength > 200) {
-            const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
-            ttsAudioMemoryCache.set(cacheKey, audioBuffer);
-            return audioBuffer;
+            const rawBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+            const finalBuffer =
+              profile.semitones !== 0
+                ? shiftAudioBufferPitch(audioCtx, rawBuffer, profile.semitones)
+                : rawBuffer;
+            ttsAudioMemoryCache.set(cacheKey, finalBuffer);
+            return finalBuffer;
           }
         }
       } catch (err) {
