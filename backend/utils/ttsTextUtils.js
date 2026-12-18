@@ -97,6 +97,10 @@ function normalizeVoiceGender(voice) {
   const v = String(voice || "").toLowerCase();
   if (v === "baby_girl" || v === "babygirl") return "baby_girl";
   if (v === "baby_boy" || v === "babyboy") return "baby_boy";
+  if (v === "cartoon_chipmunk") return "cartoon_chipmunk";
+  if (v === "cartoon_dadi") return "cartoon_dadi";
+  if (v === "cartoon_dada") return "cartoon_dada";
+  if (v === "cartoon_hero") return "cartoon_hero";
   if (v === "female" || v.includes("dhwani") || v.includes("swara") || v.includes("neerja")) {
     return "female";
   }
@@ -133,10 +137,8 @@ function getTtsSynthesisParams(text, lang = "gu", customRate = null, voice = "ma
 
   const voiceLang = VOICE_MAP[lang] ? lang : "gu";
   const voiceGender = normalizeVoiceGender(voice);
-  const baseGender =
-    voiceGender === "female" || voiceGender === "baby_girl" || voiceGender === "baby_boy"
-      ? "female"
-      : "male";
+  const femaleBaseVoices = new Set(["female", "baby_girl", "baby_boy", "cartoon_chipmunk", "cartoon_dadi"]);
+  const baseGender = femaleBaseVoices.has(voiceGender) ? "female" : "male";
   const selectedVoice =
     (VOICE_MAP[voiceLang] && VOICE_MAP[voiceLang][baseGender]) ||
     VOICE_MAP[voiceLang].male;
@@ -146,6 +148,14 @@ function getTtsSynthesisParams(text, lang = "gu", customRate = null, voice = "ma
     pitch = "+52Hz";
   } else if (voiceGender === "baby_boy") {
     pitch = "+22Hz";
+  } else if (voiceGender === "cartoon_chipmunk") {
+    pitch = "+78Hz";
+  } else if (voiceGender === "cartoon_dadi") {
+    pitch = "-18Hz";
+  } else if (voiceGender === "cartoon_dada") {
+    pitch = "-22Hz";
+  } else if (voiceGender === "cartoon_hero") {
+    pitch = "+18Hz";
   }
 
   const prosodyOptions = {

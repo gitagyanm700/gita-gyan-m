@@ -191,7 +191,8 @@ export default function StoryVideoCreator() {
         if (draft.videoStyle) setVideoStyle(draft.videoStyle === "cartoon" ? "cartoon" : "spiritual");
         if (draft.voice) {
           const dv = String(draft.voice).toLowerCase();
-          if (dv === "baby_girl" || dv === "baby_boy") {
+          const known = ["baby_girl", "baby_boy", "cartoon_chipmunk", "cartoon_dadi", "cartoon_dada", "cartoon_hero"];
+          if (known.includes(dv)) {
             setVoice(dv);
           } else {
             setVoice(dv === "female" || dv.includes("dhwani") || dv.includes("swara") || dv.includes("neerja") ? "female" : "male");
@@ -682,12 +683,12 @@ export default function StoryVideoCreator() {
       const nextStyle = proj.videoStyle === "cartoon" ? "cartoon" : "spiritual";
       setVideoStyle(nextStyle);
       const pv = String(proj.voice || "").toLowerCase();
-      const normV =
-        pv === "baby_girl" || pv === "baby_boy"
-          ? pv
-          : pv === "female" || pv.includes("dhwani") || pv.includes("swara") || pv.includes("neerja")
-          ? "female"
-          : "male";
+      const knownVoices = ["baby_girl", "baby_boy", "cartoon_chipmunk", "cartoon_dadi", "cartoon_dada", "cartoon_hero"];
+      const normV = knownVoices.includes(pv)
+        ? pv
+        : pv === "female" || pv.includes("dhwani") || pv.includes("swara") || pv.includes("neerja")
+        ? "female"
+        : "male";
       setVoice(normV);
       setScenes(proj.scenes);
       lastSavedSignatureRef.current = computeProjectSignature({
@@ -1498,6 +1499,10 @@ export default function StoryVideoCreator() {
                 <option value="female">સ્ત્રી અવાજ (Female Voice - Sweet & Clear)</option>
                 <option value="baby_girl">નાની બાળકી (Cute Baby Girl Voice)</option>
                 <option value="baby_boy">નાનો બાળક (Cute Baby Boy Voice)</option>
+                <option value="cartoon_chipmunk">કાર્ટૂન મસ્તીખોર (Funny Chipmunk Cartoon)</option>
+                <option value="cartoon_hero">જોશીલો કાર્ટૂન હીરો (Energetic Cartoon Hero)</option>
+                <option value="cartoon_dadi">દાદીમાની વાર્તા (Warm Grandmother Storyteller)</option>
+                <option value="cartoon_dada">દાદાજી / રાજા (Wise Grandpa / King Cartoon)</option>
               </select>
             </div>
 

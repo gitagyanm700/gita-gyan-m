@@ -136,18 +136,30 @@ function normalizeVoiceGender(voice) {
   const v = String(voice || "").toLowerCase();
   if (v === "baby_girl" || v === "babygirl") return "baby_girl";
   if (v === "baby_boy" || v === "babyboy") return "baby_boy";
+  if (v === "cartoon_chipmunk") return "cartoon_chipmunk";
+  if (v === "cartoon_dadi") return "cartoon_dadi";
+  if (v === "cartoon_dada") return "cartoon_dada";
+  if (v === "cartoon_hero") return "cartoon_hero";
   if (v === "female" || v.includes("dhwani") || v.includes("swara") || v.includes("neerja")) {
     return "female";
   }
   return "male";
 }
 
-export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male", customRate = "+14%") {
+export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male", customRate = null) {
   if (!text || !text.trim()) {
     return createSilentBuffer(audioCtx, 3);
   }
 
   const normalizedVoice = normalizeVoiceGender(voice);
+  const defaultRateByVoice = {
+    cartoon_chipmunk: "+18%",
+    cartoon_hero: "+16%",
+    cartoon_dadi: "+2%",
+    cartoon_dada: "+2%",
+  };
+  const effectiveRate =
+    customRate || (lang === "sa" ? "+0%" : defaultRateByVoice[normalizedVoice] || "+14%");
 
   // Pre-clean text: remove quotes, brackets, newlines, and awkward dashes that cause unnatural pauses between words/sentences
   const cleanSpeechText = text
@@ -161,7 +173,7 @@ export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male
     .replace(/\s+/g, " ")
     .trim();
 
-  const cacheKey = `${lang}_${normalizedVoice}_${customRate}_${cleanSpeechText}`;
+  const cacheKey = `${lang}_${normalizedVoice}_${effectiveRate}_${cleanSpeechText}`;
   if (ttsAudioMemoryCache.has(cacheKey)) {
     return ttsAudioMemoryCache.get(cacheKey);
   }
@@ -202,7 +214,7 @@ export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male
             text: cleanSpeechText,
             lang: lang || "gu",
             voice: normalizedVoice,
-            rate: customRate || (lang === "sa" ? "+0%" : "+14%"),
+            rate: effectiveRate,
           }),
           signal: ctrl.signal,
         });
@@ -734,8 +746,11 @@ export async function createStoryVideoRenderer({
 
   onProgress({ stage: "init", percent: 10, message: "ચિત્રો અને ઓડિયો લોડ થઈ રહ્યા છે..." });
 
-  // 1. Preload logo from reliable path
-  const imgLogo = await loadImg(logoSrc || "/icons/logo-circle.png");
+  // 1. Preload logo from reliable path (Spiritual uses Gita logo; Cartoon uses Masti Junction logo at outro)
+  const [imgLogo, imgCartoonLogo] = await Promise.all([
+    loadImg(logoSrc || "/icons/logo-circle.png"),
+    isCartoon ? loadImg("/icons/masti-junction-logo.jpg") : Promise.resolve(null),
+  ]);
 
   // 2. High-speed parallel preloading of all scenes (images + audio buffers in parallel!)
   let loadedCount = 0;
@@ -885,49 +900,39 @@ export async function createStoryVideoRenderer({
       drawCartoonSparkles(ctx, width, height, t);
     }
 
-    // 3. Render Top Pill Header (Displays Story Name ONLY, expands vertically & never overlaps logo)
-    ctx.save();
-    if (isCartoon) {
-      ctx.fillStyle = "rgba(255, 251, 235, 0.94)";
-      ctx.strokeStyle = "#f97316";
-      ctx.lineWidth = 3;
-    } else {
+    // 3 & 4. Header Pill & Subtitles (ONLY in Spiritual mode; Cartoon mode keeps clean full-screen cartoon art!)
+    if (!isCartoon) {
+      ctx.save();
       ctx.fillStyle = "rgba(4, 12, 34, 0.55)";
       ctx.strokeStyle = "rgba(251, 191, 36, 0.45)";
       ctx.lineWidth = 1.5;
-    }
-    roundRect(ctx, pillX, pillY, pillW, pillH, pillRadius);
-    ctx.fill();
-    ctx.stroke();
+      roundRect(ctx, pillX, pillY, pillW, pillH, pillRadius);
+      ctx.fill();
+      ctx.stroke();
 
-    if (imgLogo) {
-      const logoY = pillY + (pillH - logoSize) / 2;
-      ctx.drawImage(imgLogo, pillX + logoPadLeft, logoY, logoSize, logoSize);
-    }
+      if (imgLogo) {
+        const logoY = pillY + (pillH - logoSize) / 2;
+        ctx.drawImage(imgLogo, pillX + logoPadLeft, logoY, logoSize, logoSize);
+      }
 
-    ctx.font = titleFont;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    const totalTitleTextH = titleLines.length * titleLineH;
-    const firstTitleLineY = pillY + (pillH - totalTitleTextH) / 2 + titleLineH / 2;
-    titleLines.forEach((lineText, idx) => {
-      const ly = firstTitleLineY + idx * titleLineH;
-      if (isCartoon) {
-        ctx.fillStyle = "#1e1b4b";
-        ctx.fillText(lineText, titleCenterX, ly, maxTitleW);
-      } else {
+      ctx.font = titleFont;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const totalTitleTextH = titleLines.length * titleLineH;
+      const firstTitleLineY = pillY + (pillH - totalTitleTextH) / 2 + titleLineH / 2;
+      titleLines.forEach((lineText, idx) => {
+        const ly = firstTitleLineY + idx * titleLineH;
         ctx.fillStyle = "rgba(0, 0, 0, 0.85)";
         ctx.fillText(lineText, titleCenterX + 1.2, ly + 1.2, maxTitleW);
         ctx.fillStyle = "#ffffff";
         ctx.fillText(lineText, titleCenterX, ly, maxTitleW);
-      }
-    });
+      });
 
-    ctx.restore();
+      ctx.restore();
+    }
 
-    // 4. Render Active Scene Subtitles
-    // Notice: cardY is positioned dynamically right beneath header pill so expanded titles never overlap subtitles!
-    if (activeScene && t >= activeScene.startTime && t <= activeScene.endTime + 0.2) {
+    // 4. Render Active Scene Subtitles (Skipped in Cartoon mode so only the full cartoon image is shown)
+    if (!isCartoon && activeScene && t >= activeScene.startTime && t <= activeScene.endTime + 0.2) {
       const elapsed = t - activeScene.startTime;
       const progress = Math.min(1, elapsed / activeScene.duration);
 
@@ -1066,19 +1071,30 @@ export async function createStoryVideoRenderer({
       }
       ctx.fillRect(0, 0, width, height);
 
-      const logoSize = isPortrait ? 130 : 100;
+      const outroLogo = isCartoon ? (imgCartoonLogo || imgLogo) : imgLogo;
+      const logoSize = isCartoon ? (isPortrait ? 190 : 155) : (isPortrait ? 130 : 100);
       const logoX = width / 2 - logoSize / 2;
-      const logoY = height / 2 - (isPortrait ? 120 : 90);
+      const logoY = height / 2 - (isCartoon ? (isPortrait ? 160 : 125) : (isPortrait ? 120 : 90));
 
-      if (imgLogo) {
-        ctx.drawImage(imgLogo, logoX, logoY, logoSize, logoSize);
+      if (outroLogo) {
+        if (isCartoon) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(width / 2, logoY + logoSize / 2, logoSize / 2, 0, Math.PI * 2);
+          ctx.closePath();
+          ctx.clip();
+          ctx.drawImage(outroLogo, logoX, logoY, logoSize, logoSize);
+          ctx.restore();
+        } else {
+          ctx.drawImage(outroLogo, logoX, logoY, logoSize, logoSize);
+        }
       }
 
       ctx.font = `bold ${isPortrait ? "28px" : "24px"} 'Noto Sans Devanagari', 'Mukta', sans-serif`;
       ctx.textAlign = "center";
-      const outroTextY = logoY + logoSize + 55;
+      const outroTextY = logoY + logoSize + (isCartoon ? 48 : 55);
       const mainOutroText = isCartoon
-        ? "🌟 વાર્તા સાંભળવા બદલ આભાર! 🌟"
+        ? "🌟 Masti Junction • આભાર! 🌟"
         : "॥ ૐ શ્રીકૃષ્ણાર્પણમસ્તુ ॥";
       ctx.fillStyle = "rgba(0, 0, 0, 0.85)";
       ctx.fillText(mainOutroText, width / 2 + 1.5, outroTextY + 1.5);
