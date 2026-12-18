@@ -8,7 +8,7 @@ const cloudinary = require("../config/cloudinary");
 exports.listProjects = async (req, res) => {
   try {
     const projects = await StoryProject.find()
-      .select("title lang aspectRatio subtitlePos voice sceneCount thumbnailUrl createdByName lastEditedBy updatedAt createdAt")
+      .select("title lang aspectRatio subtitlePos voice videoStyle sceneCount thumbnailUrl createdByName lastEditedBy updatedAt createdAt")
       .sort({ updatedAt: -1 })
       .lean();
 
@@ -29,6 +29,7 @@ exports.listProjects = async (req, res) => {
         lang: p.lang || "gu",
         aspectRatio: p.aspectRatio || "9:16",
         voice: p.voice || "male",
+        videoStyle: p.videoStyle || "spiritual",
         sceneCount: p.sceneCount || 0,
         thumbUrl: p.thumbnailUrl || null,
         createdByName: p.createdByName || "Admin",
@@ -77,6 +78,7 @@ exports.getProjectById = async (req, res) => {
         aspectRatio: project.aspectRatio,
         subtitlePos: project.subtitlePos,
         voice: project.voice,
+        videoStyle: project.videoStyle || "spiritual",
         scenes: project.scenes || [],
         sceneCount: project.scenes?.length || 0,
         thumbnailUrl: project.thumbnailUrl,
@@ -99,7 +101,7 @@ exports.getProjectById = async (req, res) => {
  */
 exports.saveProject = async (req, res) => {
   try {
-    const { id, _id, title, lang, aspectRatio, subtitlePos, voice, scenes } = req.body;
+    const { id, _id, title, lang, aspectRatio, subtitlePos, voice, videoStyle, scenes } = req.body;
     const projectId = id || _id;
 
     const adminName = req.user?.name || req.user?.email || "Admin";
@@ -170,6 +172,7 @@ exports.saveProject = async (req, res) => {
       projectDoc.aspectRatio = aspectRatio || "9:16";
       projectDoc.subtitlePos = subtitlePos || "auto";
       projectDoc.voice = voice || "male";
+      projectDoc.videoStyle = videoStyle === "cartoon" ? "cartoon" : "spiritual";
       projectDoc.scenes = processedScenes;
       projectDoc.sceneCount = processedScenes.length;
       projectDoc.thumbnailUrl = firstImage;
@@ -183,6 +186,7 @@ exports.saveProject = async (req, res) => {
         aspectRatio: aspectRatio || "9:16",
         subtitlePos: subtitlePos || "auto",
         voice: voice || "male",
+        videoStyle: videoStyle === "cartoon" ? "cartoon" : "spiritual",
         scenes: processedScenes,
         sceneCount: processedScenes.length,
         thumbnailUrl: firstImage,
@@ -203,6 +207,7 @@ exports.saveProject = async (req, res) => {
         aspectRatio: projectDoc.aspectRatio,
         subtitlePos: projectDoc.subtitlePos,
         voice: projectDoc.voice,
+        videoStyle: projectDoc.videoStyle || "spiritual",
         scenes: projectDoc.scenes,
         sceneCount: projectDoc.sceneCount,
         thumbnailUrl: projectDoc.thumbnailUrl,

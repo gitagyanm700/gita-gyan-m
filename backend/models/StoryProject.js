@@ -18,6 +18,7 @@ const storyProjectSchema = new mongoose.Schema(
     aspectRatio: { type: String, default: "9:16" },
     subtitlePos: { type: String, default: "auto" },
     voice: { type: String, default: "male" },
+    videoStyle: { type: String, default: "spiritual" }, // "spiritual" | "cartoon"
     scenes: [sceneItemSchema],
     sceneCount: { type: Number, default: 0 },
     thumbnailUrl: { type: String, default: null },

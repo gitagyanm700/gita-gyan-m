@@ -393,6 +393,60 @@ function createStorytellingBgmBuffer(audioCtx, durationSec, sceneStartTimes = []
 }
 
 /**
+ * Synthesize cheerful, bouncy YouTube Kids Cartoon Xylophone/Marimba BGM
+ */
+function createCartoonBgmBuffer(audioCtx, durationSec, sceneStartTimes = []) {
+  const rate = audioCtx.sampleRate || 44100;
+  const totalSamples = Math.max(1, Math.floor(rate * durationSec));
+  const buf = audioCtx.createBuffer(1, totalSamples, rate);
+  const data = buf.getChannelData(0);
+
+  // Playful C-Major xylophone melody (C5, E5, G5, A5, G5, E5, F5, D5, C5, D5, E5, G5)
+  const melody = [523.25, 659.25, 783.99, 880.0, 783.99, 659.25, 698.46, 587.33, 523.25, 587.33, 659.25, 783.99];
+  const bass = [130.81, 196.0, 174.61, 196.0];
+  const beatDur = 0.42;
+
+  let step = 0;
+  for (let nt = 0.08; nt < durationSec - 0.3; nt += beatDur) {
+    const mFreq = melody[step % melody.length];
+    const bFreq = bass[Math.floor(step / 2) % bass.length];
+    const startIdx = Math.floor(nt * rate);
+    const noteLen = Math.min(totalSamples - startIdx, Math.floor(rate * 0.38));
+
+    const fadeOut = Math.min(1, Math.max(0, (durationSec - nt) / 1.0));
+    for (let j = 0; j < noteLen; j++) {
+      const dt = j / rate;
+      const env = Math.min(1, dt / 0.012) * Math.exp(-dt * 7.5);
+      const xylo =
+        0.72 * Math.sin(2 * Math.PI * mFreq * dt) +
+        0.28 * Math.sin(2 * Math.PI * (mFreq * 2) * dt);
+      const bassNote = (step % 2 === 0 ? 0.45 : 0.2) * Math.sin(2 * Math.PI * bFreq * dt);
+      data[startIdx + j] = Math.max(
+        -0.95,
+        Math.min(0.95, data[startIdx + j] + (xylo * 0.036 + bassNote * 0.022) * env * fadeOut)
+      );
+    }
+    step++;
+  }
+
+  // Cheerful cartoon pop/sparkle chime on each scene transition
+  sceneStartTimes.forEach((ct) => {
+    if (typeof ct !== "number" || ct < 0 || ct >= durationSec) return;
+    const startIdx = Math.floor(ct * rate);
+    const chimeLen = Math.min(totalSamples - startIdx, Math.floor(rate * 0.45));
+    for (let j = 0; j < chimeLen; j++) {
+      const dt = j / rate;
+      const env = Math.min(1, dt / 0.01) * Math.exp(-dt * 8.0);
+      const sweepFreq = 660 + Math.min(1, dt / 0.15) * 330;
+      const pop = Math.sin(2 * Math.PI * sweepFreq * dt);
+      data[startIdx + j] = Math.max(-0.95, Math.min(0.95, data[startIdx + j] + pop * env * 0.04));
+    }
+  });
+
+  return buf;
+}
+
+/**
  * Load HTMLImageElement from Blob URL or Image URL
  */
 export function loadImg(src) {
@@ -484,7 +538,7 @@ export function wrapStoryLines(ctx, text, maxWidth) {
 /**
  * Draw Audio Waveform Visualizer
  */
-export function drawWaveform(ctx, x, y, w, h, t, isPlaying = true) {
+export function drawWaveform(ctx, x, y, w, h, t, isPlaying = true, isCartoon = false) {
   ctx.save();
   const bars = 18;
   const barW = Math.max(2, Math.floor((w - (bars - 1) * 3) / bars));
@@ -492,8 +546,14 @@ export function drawWaveform(ctx, x, y, w, h, t, isPlaying = true) {
 
   // Single shared gradient for all 18 bars (avoids 1,000+ allocations/sec)
   const grad = ctx.createLinearGradient(0, y, 0, y + h);
-  grad.addColorStop(0, "#fbbf24");
-  grad.addColorStop(1, "#f59e0b");
+  if (isCartoon) {
+    grad.addColorStop(0, "#fb7185");
+    grad.addColorStop(0.5, "#f59e0b");
+    grad.addColorStop(1, "#38bdf8");
+  } else {
+    grad.addColorStop(0, "#fbbf24");
+    grad.addColorStop(1, "#f59e0b");
+  }
   ctx.fillStyle = grad;
 
   for (let i = 0; i < bars; i++) {
@@ -503,7 +563,28 @@ export function drawWaveform(ctx, x, y, w, h, t, isPlaying = true) {
     const bx = startX + i * (barW + 3);
     const by = y + (h - barH) / 2;
 
-    roundRect(ctx, bx, by, barW, barH, 2);
+    roundRect(ctx, bx, by, barW, barH, isCartoon ? 4 : 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/**
+ * Floating playful sparkles & stars for Kids Cartoon mode
+ */
+function drawCartoonSparkles(ctx, width, height, t) {
+  ctx.save();
+  const colors = ["#fde047", "#fb7185", "#38bdf8", "#a78bfa", "#4ade80"];
+  for (let i = 0; i < 16; i++) {
+    const seedX = ((i * 193) % 100) / 100;
+    const seedY = ((i * 317) % 100) / 100;
+    const x = seedX * width + Math.sin(t * 1.4 + i) * 18;
+    const y = ((seedY * height - t * (18 + (i % 4) * 6)) % height + height) % height;
+    const r = 3 + (i % 4) * 1.6;
+    ctx.globalAlpha = 0.45 + 0.35 * Math.sin(t * 3 + i);
+    ctx.fillStyle = colors[i % colors.length];
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
@@ -512,8 +593,32 @@ export function drawWaveform(ctx, x, y, w, h, t, isPlaying = true) {
 /**
  * Draw Ken-Burns animated cover image with authentic 3D cinematic camera drift & push-in zoom
  */
-function drawKenBurnsCover(ctx, img, width, height, progress, shotIdx = 0) {
+function drawKenBurnsCover(ctx, img, width, height, progress, shotIdx = 0, isCartoon = false, t = 0) {
   if (!img) {
+    if (isCartoon) {
+      const grad = ctx.createLinearGradient(0, 0, 0, height);
+      grad.addColorStop(0, "#38bdf8");
+      grad.addColorStop(0.55, "#bae6fd");
+      grad.addColorStop(1, "#fef08a");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.save();
+      ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+      const drift = (t * 16) % (width + 200);
+      [0, 1, 2].forEach((cIdx) => {
+        const cx = ((drift + cIdx * 280) % (width + 200)) - 100;
+        const cy = 170 + cIdx * 110;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 42, 0, Math.PI * 2);
+        ctx.arc(cx + 38, cy - 14, 52, 0, Math.PI * 2);
+        ctx.arc(cx + 80, cy, 40, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.restore();
+      return;
+    }
+
     const grad = ctx.createLinearGradient(0, 0, width, height);
     grad.addColorStop(0, "#081b3a");
     grad.addColorStop(0.5, "#0b224d");
@@ -568,15 +673,26 @@ function drawKenBurnsCover(ctx, img, width, height, progress, shotIdx = 0) {
 
   ctx.drawImage(img, drawX, drawY, drawW, drawH);
 
-  // Cinematic Vignette gradient (center 100% clear & vibrant; subtle top/bottom edges for header & subtitle card legibility)
-  const grad = ctx.createLinearGradient(0, 0, 0, height);
-  grad.addColorStop(0, "rgba(3, 8, 22, 0.50)");
-  grad.addColorStop(0.2, "rgba(3, 8, 22, 0)");
-  grad.addColorStop(0.65, "rgba(3, 8, 22, 0)");
-  grad.addColorStop(0.85, "rgba(2, 6, 18, 0.65)");
-  grad.addColorStop(1, "rgba(1, 4, 12, 0.90)");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, width, height);
+  if (isCartoon) {
+    // Keep cartoon artwork bright, vivid, and colorful with only a very subtle warm frame tint
+    const grad = ctx.createLinearGradient(0, 0, 0, height);
+    grad.addColorStop(0, "rgba(255, 255, 255, 0.08)");
+    grad.addColorStop(0.25, "rgba(255, 255, 255, 0)");
+    grad.addColorStop(0.75, "rgba(255, 255, 255, 0)");
+    grad.addColorStop(1, "rgba(15, 23, 42, 0.22)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+  } else {
+    // Cinematic Vignette gradient (center 100% clear & vibrant; subtle top/bottom edges for header & subtitle card legibility)
+    const grad = ctx.createLinearGradient(0, 0, 0, height);
+    grad.addColorStop(0, "rgba(3, 8, 22, 0.50)");
+    grad.addColorStop(0.2, "rgba(3, 8, 22, 0)");
+    grad.addColorStop(0.65, "rgba(3, 8, 22, 0)");
+    grad.addColorStop(0.85, "rgba(2, 6, 18, 0.65)");
+    grad.addColorStop(1, "rgba(1, 4, 12, 0.90)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+  }
 
   ctx.restore();
 }
@@ -592,8 +708,10 @@ export async function createStoryVideoRenderer({
   logoSrc = "/icons/logo-circle.png",
   lang = "gu",
   voice = "male",
+  videoStyle = "spiritual",
   onProgress = () => {},
 }) {
+  const isCartoon = videoStyle === "cartoon";
   const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
   const audioCtx = new AudioCtxClass();
   if (audioCtx.state === "suspended") {
@@ -685,11 +803,10 @@ export async function createStoryVideoRenderer({
 
   const totalDuration = currentClock + OUTRO_DUR;
 
-  const bgmBuf = createStorytellingBgmBuffer(
-    audioCtx,
-    totalDuration,
-    loadedScenes.map((sc) => sc.startTime)
-  );
+  const sceneStarts = loadedScenes.map((sc) => sc.startTime);
+  const bgmBuf = isCartoon
+    ? createCartoonBgmBuffer(audioCtx, totalDuration, sceneStarts)
+    : createStorytellingBgmBuffer(audioCtx, totalDuration, sceneStarts);
 
   // Pre-calculate wrapped Header Pill dimensions so long titles expand the box cleanly without overlapping logo
   const pillW = isPortrait ? width - 80 : Math.min(width - 80, 580);
@@ -753,22 +870,32 @@ export async function createStoryVideoRenderer({
       const FADE_TIME = 0.35;
       if (sceneElapsed < FADE_TIME && activeIdx > 0) {
         const prevScene = loadedScenes[activeIdx - 1];
-        drawKenBurnsCover(ctx, prevScene.img, width, height, 1, activeIdx - 1);
+        drawKenBurnsCover(ctx, prevScene.img, width, height, 1, activeIdx - 1, isCartoon, t);
 
         ctx.save();
         ctx.globalAlpha = sceneElapsed / FADE_TIME;
-        drawKenBurnsCover(ctx, activeScene.img, width, height, sceneProg, activeIdx);
+        drawKenBurnsCover(ctx, activeScene.img, width, height, sceneProg, activeIdx, isCartoon, t);
         ctx.restore();
       } else {
-        drawKenBurnsCover(ctx, activeScene.img, width, height, sceneProg, activeIdx);
+        drawKenBurnsCover(ctx, activeScene.img, width, height, sceneProg, activeIdx, isCartoon, t);
       }
+    }
+
+    if (isCartoon) {
+      drawCartoonSparkles(ctx, width, height, t);
     }
 
     // 3. Render Top Pill Header (Displays Story Name ONLY, expands vertically & never overlaps logo)
     ctx.save();
-    ctx.fillStyle = "rgba(4, 12, 34, 0.55)";
-    ctx.strokeStyle = "rgba(251, 191, 36, 0.45)";
-    ctx.lineWidth = 1.5;
+    if (isCartoon) {
+      ctx.fillStyle = "rgba(255, 251, 235, 0.94)";
+      ctx.strokeStyle = "#f97316";
+      ctx.lineWidth = 3;
+    } else {
+      ctx.fillStyle = "rgba(4, 12, 34, 0.55)";
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.45)";
+      ctx.lineWidth = 1.5;
+    }
     roundRect(ctx, pillX, pillY, pillW, pillH, pillRadius);
     ctx.fill();
     ctx.stroke();
@@ -785,11 +912,15 @@ export async function createStoryVideoRenderer({
     const firstTitleLineY = pillY + (pillH - totalTitleTextH) / 2 + titleLineH / 2;
     titleLines.forEach((lineText, idx) => {
       const ly = firstTitleLineY + idx * titleLineH;
-      // Crisp instant drop shadow (0ms GPU overhead, no CPU Gaussian blur)
-      ctx.fillStyle = "rgba(0, 0, 0, 0.85)";
-      ctx.fillText(lineText, titleCenterX + 1.2, ly + 1.2, maxTitleW);
-      ctx.fillStyle = "#ffffff";
-      ctx.fillText(lineText, titleCenterX, ly, maxTitleW);
+      if (isCartoon) {
+        ctx.fillStyle = "#1e1b4b";
+        ctx.fillText(lineText, titleCenterX, ly, maxTitleW);
+      } else {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.85)";
+        ctx.fillText(lineText, titleCenterX + 1.2, ly + 1.2, maxTitleW);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(lineText, titleCenterX, ly, maxTitleW);
+      }
     });
 
     ctx.restore();
@@ -827,11 +958,17 @@ export async function createStoryVideoRenderer({
         lineSpacing = 34;
       }
 
-      // Translucent Glass Box Background
-      ctx.fillStyle = "rgba(4, 14, 38, 0.45)";
-      ctx.strokeStyle = "rgba(251, 191, 36, 0.40)";
-      ctx.lineWidth = 1.5;
-      roundRect(ctx, cardX, cardY, cardW, cardH, 20);
+      // Card Background (Playful creamy speech-bubble for Cartoon mode vs Glass Box for Spiritual mode)
+      if (isCartoon) {
+        ctx.fillStyle = "rgba(255, 251, 235, 0.94)";
+        ctx.strokeStyle = "#fb923c";
+        ctx.lineWidth = 3;
+      } else {
+        ctx.fillStyle = "rgba(4, 14, 38, 0.45)";
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.40)";
+        ctx.lineWidth = 1.5;
+      }
+      roundRect(ctx, cardX, cardY, cardW, cardH, isCartoon ? 26 : 20);
       ctx.fill();
       ctx.stroke();
 
@@ -886,11 +1023,16 @@ export async function createStoryVideoRenderer({
 
           // Pure typewriter reveal: Only display word when narrator reaches it (word-by-word)
           if (globalWordIdx <= wordsSpoken) {
-            // High-speed crisp drop shadow (0ms CPU Gaussian blur overhead)
-            ctx.fillStyle = "rgba(0, 0, 0, 0.9)";
-            ctx.fillText(word, currentX + 1.2, lineY + 1.2);
-            ctx.fillStyle = "#ffffff";
-            ctx.fillText(word, currentX, lineY);
+            if (isCartoon) {
+              ctx.fillStyle = "#1e1b4b";
+              ctx.fillText(word, currentX, lineY);
+            } else {
+              // High-speed crisp drop shadow (0ms CPU Gaussian blur overhead)
+              ctx.fillStyle = "rgba(0, 0, 0, 0.9)";
+              ctx.fillText(word, currentX + 1.2, lineY + 1.2);
+              ctx.fillStyle = "#ffffff";
+              ctx.fillText(word, currentX, lineY);
+            }
           }
 
           currentX += wordWidth;
@@ -900,12 +1042,12 @@ export async function createStoryVideoRenderer({
       ctx.restore();
 
       // Waveform at bottom of card
-      drawWaveform(ctx, width / 2 - 110, cardY + cardH - 24, 220, 14, t, true);
+      drawWaveform(ctx, width / 2 - 110, cardY + cardH - 24, 220, 14, t, true, isCartoon);
 
       ctx.restore();
     }
 
-    // 5. Outro Screen (With beautiful glowing logo above text)
+    // 5. Outro Screen (Playful Cartoon Outro vs Spiritual Outro)
     const tOutroStart = totalDuration - OUTRO_DUR;
     if (t >= tOutroStart) {
       const outElapsed = t - tOutroStart;
@@ -914,7 +1056,14 @@ export async function createStoryVideoRenderer({
       ctx.save();
       ctx.globalAlpha = outAlpha;
 
-      ctx.fillStyle = "rgba(3, 10, 30, 0.85)";
+      if (isCartoon) {
+        const outGrad = ctx.createLinearGradient(0, 0, 0, height);
+        outGrad.addColorStop(0, "rgba(14, 165, 233, 0.92)");
+        outGrad.addColorStop(1, "rgba(249, 115, 22, 0.92)");
+        ctx.fillStyle = outGrad;
+      } else {
+        ctx.fillStyle = "rgba(3, 10, 30, 0.85)";
+      }
       ctx.fillRect(0, 0, width, height);
 
       const logoSize = isPortrait ? 130 : 100;
@@ -928,14 +1077,19 @@ export async function createStoryVideoRenderer({
       ctx.font = `bold ${isPortrait ? "28px" : "24px"} 'Noto Sans Devanagari', 'Mukta', sans-serif`;
       ctx.textAlign = "center";
       const outroTextY = logoY + logoSize + 55;
+      const mainOutroText = isCartoon
+        ? "🌟 વાર્તા સાંભળવા બદલ આભાર! 🌟"
+        : "॥ ૐ શ્રીકૃષ્ણાર્પણમસ્તુ ॥";
       ctx.fillStyle = "rgba(0, 0, 0, 0.85)";
-      ctx.fillText("॥ ૐ શ્રીકૃષ્ણાર્પણમસ્તુ ॥", width / 2 + 1.5, outroTextY + 1.5);
-      ctx.fillStyle = "#fbbf24";
-      ctx.fillText("॥ ૐ શ્રીકૃષ્ણાર્પણમસ્તુ ॥", width / 2, outroTextY);
+      ctx.fillText(mainOutroText, width / 2 + 1.5, outroTextY + 1.5);
+      ctx.fillStyle = isCartoon ? "#fef08a" : "#fbbf24";
+      ctx.fillText(mainOutroText, width / 2, outroTextY);
 
       ctx.font = `600 ${isPortrait ? "20px" : "18px"} 'Noto Sans Gujarati', 'Mukta', sans-serif`;
       const subtitleTextY = logoY + logoSize + 100;
-      const displayTitle = title || "ગીતા જ્ઞાન - જીવન બોધ";
+      const displayTitle = isCartoon
+        ? `${title || "બાળ વાર્તા"} • 👍 Like & Subscribe!`
+        : title || "ગીતા જ્ઞાન - જીવન બોધ";
       ctx.fillStyle = "rgba(0, 0, 0, 0.85)";
       ctx.fillText(displayTitle, width / 2 + 1.2, subtitleTextY + 1.2);
       ctx.fillStyle = "#ffffff";
@@ -977,8 +1131,10 @@ async function exportStoryVideoMediaRecorder({
   logoSrc = "/icons/logo-circle.png",
   lang = "gu",
   voice = "male",
+  videoStyle = "spiritual",
   onProgress = () => {},
 }) {
+  const isCartoon = videoStyle === "cartoon";
   const renderer = await createStoryVideoRenderer({
     scenes,
     aspectRatio,
@@ -987,6 +1143,7 @@ async function exportStoryVideoMediaRecorder({
     logoSrc,
     lang,
     voice,
+    videoStyle,
     onProgress,
   });
 
@@ -1211,8 +1368,10 @@ export async function exportStoryAudioWav({
   scenes = [],
   lang = "gu",
   voice = "male",
+  videoStyle = "spiritual",
   onProgress = () => {},
 }) {
+  const isCartoon = videoStyle === "cartoon";
   const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
   const audioCtx = new AudioCtxClass();
   if (audioCtx.state === "suspended") {

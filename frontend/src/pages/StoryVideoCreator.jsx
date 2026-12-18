@@ -83,6 +83,7 @@ export default function StoryVideoCreator() {
   const [aspectRatio, setAspectRatio] = useState("9:16"); // "9:16" or "16:9"
   const [subtitlePos, setSubtitlePos] = useState("auto");
   const [voice, setVoice] = useState("male");
+  const [videoStyle, setVideoStyle] = useState("spiritual"); // "spiritual" | "cartoon"
 
   // Project Library active project ID (Synchronously restored from localStorage + IndexedDB)
   const [activeProjectId, setActiveProjectId] = useState(() => {
@@ -113,13 +114,14 @@ export default function StoryVideoCreator() {
   const autoSaveTimerRef = useRef(null);
   const lastSavedSignatureRef = useRef("");
 
-  function computeProjectSignature({ title: t, lang: l, aspectRatio: ar, subtitlePos: sp, voice: v, scenes: scs }) {
+  function computeProjectSignature({ title: t, lang: l, aspectRatio: ar, subtitlePos: sp, voice: v, videoStyle: vs, scenes: scs }) {
     return JSON.stringify({
       title: String(t || ""),
       lang: String(l || "gu"),
       aspectRatio: String(ar || "9:16"),
       subtitlePos: String(sp || "bottom"),
       voice: String(v || "male"),
+      videoStyle: String(vs || "spiritual"),
       scenes: (scs || []).map((s) => ({
         text: String(s.text || ""),
         imageSrc: String(s.imageSrc || ""),
@@ -151,6 +153,7 @@ export default function StoryVideoCreator() {
     aspectRatio: "16:9",
     subtitlePos: "bottom",
     voice: "male",
+    videoStyle: "spiritual",
     scenes: INITIAL_SCENES,
   });
 
@@ -163,9 +166,10 @@ export default function StoryVideoCreator() {
       aspectRatio,
       subtitlePos,
       voice,
+      videoStyle,
       scenes,
     };
-  }, [draftLoaded, hasProjectContent, title, lang, aspectRatio, subtitlePos, voice, scenes]);
+  }, [draftLoaded, hasProjectContent, title, lang, aspectRatio, subtitlePos, voice, videoStyle, scenes]);
 
   // Restore active draft from IndexedDB on page load (so refresh keeps current unsaved work, but NEVER auto-opens old projects)
   useEffect(() => {
@@ -184,6 +188,7 @@ export default function StoryVideoCreator() {
         if (draft.lang) setLang(draft.lang);
         if (draft.aspectRatio) setAspectRatio(draft.aspectRatio);
         if (draft.subtitlePos) setSubtitlePos(draft.subtitlePos);
+        if (draft.videoStyle) setVideoStyle(draft.videoStyle === "cartoon" ? "cartoon" : "spiritual");
         if (draft.voice) {
           const dv = String(draft.voice).toLowerCase();
           if (dv === "baby_girl" || dv === "baby_boy") {
@@ -208,6 +213,7 @@ export default function StoryVideoCreator() {
           aspectRatio: draft.aspectRatio || "9:16",
           subtitlePos: draft.subtitlePos || "bottom",
           voice: normV,
+          videoStyle: draft.videoStyle === "cartoon" ? "cartoon" : "spiritual",
           scenes: Array.isArray(draft.scenes) && draft.scenes.length > 0 ? draft.scenes : INITIAL_SCENES,
         });
       }
@@ -230,6 +236,7 @@ export default function StoryVideoCreator() {
         aspectRatio,
         subtitlePos,
         voice,
+        videoStyle,
         scenes,
       });
       try {
@@ -242,7 +249,7 @@ export default function StoryVideoCreator() {
     }, 400);
 
     return () => clearTimeout(timer);
-  }, [title, lang, aspectRatio, subtitlePos, voice, scenes, activeProjectId, draftLoaded]);
+  }, [title, lang, aspectRatio, subtitlePos, voice, videoStyle, scenes, activeProjectId, draftLoaded]);
 
   useEffect(() => {
     if (!draftLoaded) return;
@@ -262,6 +269,7 @@ export default function StoryVideoCreator() {
       aspectRatio,
       subtitlePos,
       voice,
+      videoStyle,
       scenes,
     });
     if (currentSig === lastSavedSignatureRef.current) {
@@ -277,7 +285,7 @@ export default function StoryVideoCreator() {
     return () => {
       if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
     };
-  }, [title, lang, aspectRatio, subtitlePos, voice, scenes, hasProjectContent, draftLoaded]);
+  }, [title, lang, aspectRatio, subtitlePos, voice, videoStyle, scenes, hasProjectContent, draftLoaded]);
 
   // Flush auto-save on accidental exit, tab switch, or navigation unmount
   useEffect(() => {
@@ -469,6 +477,7 @@ export default function StoryVideoCreator() {
           aspectRatio: snap.aspectRatio,
           subtitlePos: snap.subtitlePos,
           voice: snap.voice,
+          videoStyle: snap.videoStyle,
           scenes: snap.scenes,
         });
 
@@ -670,6 +679,8 @@ export default function StoryVideoCreator() {
       setLang(proj.lang);
       setAspectRatio(proj.aspectRatio);
       setSubtitlePos(proj.subtitlePos);
+      const nextStyle = proj.videoStyle === "cartoon" ? "cartoon" : "spiritual";
+      setVideoStyle(nextStyle);
       const pv = String(proj.voice || "").toLowerCase();
       const normV =
         pv === "baby_girl" || pv === "baby_boy"
@@ -685,6 +696,7 @@ export default function StoryVideoCreator() {
         aspectRatio: proj.aspectRatio,
         subtitlePos: proj.subtitlePos,
         voice: normV,
+        videoStyle: nextStyle,
         scenes: proj.scenes,
       });
       setAutoSaveStatus("saved");
@@ -1106,6 +1118,7 @@ export default function StoryVideoCreator() {
         title,
         lang,
         voice,
+        videoStyle,
         logoSrc: "/icons/logo-circle.png",
         onProgress: (p) => setProgress(p),
       });
@@ -1274,6 +1287,7 @@ export default function StoryVideoCreator() {
         title,
         lang,
         voice,
+        videoStyle,
         logoSrc: "/icons/logo-circle.png",
         onProgress: () => {},
       });
@@ -1521,6 +1535,25 @@ export default function StoryVideoCreator() {
                 <option value="auto">ઓટોમેટિક (શ્રેષ્ઠ વાંચન ઝોન)</option>
                 <option value="top">ઉપર (Top Card)</option>
                 <option value="bottom">નીચે (Bottom Subtitle Bar)</option>
+              </select>
+            </div>
+
+            {/* Video Style (Spiritual vs Kids Cartoon) */}
+            <div className="studio-field">
+              <label>વિડીયો સ્ટાઇલ (Theme)</label>
+              <select
+                className="studio-select"
+                value={videoStyle}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setVideoStyle(next);
+                  if (next === "cartoon") {
+                    setToastMsg("🎨 કાર્ટૂન સ્ટાઇલ ચાલુ! બાળકો માટે ક્યુટ બેબી ગર્લ/બોય વૉઇસ પણ પસંદ કરી શકો છો.");
+                  }
+                }}
+              >
+                <option value="spiritual">🕉️ આધ્યાત્મિક / રહસ્ય સ્ટાઇલ (Spiritual)</option>
+                <option value="cartoon">🎨 કાર્ટૂન / બાળકોની વાર્તા (Kids Cartoon)</option>
               </select>
             </div>
           </div>

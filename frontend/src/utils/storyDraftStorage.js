@@ -260,6 +260,7 @@ export async function saveStoryDraft({
   aspectRatio,
   subtitlePos,
   voice,
+  videoStyle,
   scenes,
 }) {
   try {
@@ -275,6 +276,7 @@ export async function saveStoryDraft({
       aspectRatio,
       subtitlePos,
       voice,
+      videoStyle: videoStyle === "cartoon" ? "cartoon" : "spiritual",
       scenes: serializableScenes,
       savedAt: Date.now(),
     };
@@ -320,6 +322,7 @@ export async function loadStoryDraft() {
           aspectRatio: data.aspectRatio || "9:16",
           subtitlePos: data.subtitlePos || "auto",
           voice: data.voice || "male",
+          videoStyle: data.videoStyle || "spiritual",
           scenes: deserializeScenes(data.scenes),
         });
       };
@@ -366,6 +369,7 @@ export async function saveStoryProject({
   aspectRatio,
   subtitlePos,
   voice,
+  videoStyle,
   scenes,
 }) {
   try {
@@ -421,6 +425,7 @@ export async function saveStoryProject({
           aspectRatio: aspectRatio || "9:16",
           subtitlePos: subtitlePos || "auto",
           voice: voice || "male",
+          videoStyle: videoStyle === "cartoon" ? "cartoon" : "spiritual",
           scenes: processedScenes,
         }),
       },
@@ -452,6 +457,7 @@ export async function saveStoryProject({
         aspectRatio: aspectRatio || "9:16",
         subtitlePos: subtitlePos || "auto",
         voice: voice || "male",
+        videoStyle: videoStyle === "cartoon" ? "cartoon" : "spiritual",
         scenes: serializable,
         sceneCount: serializable.length,
         thumbnailBlob,
@@ -540,6 +546,7 @@ export async function listStoryProjects() {
                   lang: p.lang || "gu",
                   aspectRatio: p.aspectRatio || "9:16",
                   voice: p.voice || "male",
+                  videoStyle: p.videoStyle || "spiritual",
                   sceneCount: p.sceneCount || (p.scenes?.length || 0),
                   updatedAt: p.updatedAt,
                   thumbUrl,
@@ -655,6 +662,7 @@ export async function getStoryProject(projectId) {
           aspectRatio: p.aspectRatio,
           subtitlePos: p.subtitlePos,
           voice: p.voice,
+          videoStyle: p.videoStyle || "spiritual",
           scenes: (p.scenes || []).map((s, idx) => ({
             id: s.id || `sc_${Date.now()}_${idx}`,
             sceneTitle: s.sceneTitle || `સીન ${idx + 1}`,
@@ -697,6 +705,7 @@ export async function getStoryProject(projectId) {
               aspectRatio: p.aspectRatio,
               subtitlePos: p.subtitlePos,
               voice: p.voice,
+              videoStyle: p.videoStyle || "spiritual",
               scenes: deserializeScenes(p.scenes),
               updatedAt: p.updatedAt,
             });
@@ -712,6 +721,7 @@ export async function getStoryProject(projectId) {
           aspectRatio: p.aspectRatio,
           subtitlePos: p.subtitlePos,
           voice: p.voice,
+          videoStyle: p.videoStyle || "spiritual",
           scenes: deserializeScenes(p.scenes),
           updatedAt: p.updatedAt,
         });
