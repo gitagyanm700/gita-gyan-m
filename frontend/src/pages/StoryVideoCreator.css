@@ -481,6 +481,29 @@
   gap: 10px;
 }
 
+.scene-expression-input {
+  width: 100%;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: rgba(4, 12, 34, 0.72);
+  border: 1px solid rgba(251, 191, 36, 0.25);
+  color: #fde68a;
+  font-size: 13px;
+  outline: none;
+  font-family: inherit;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.scene-expression-input::placeholder {
+  color: rgba(148, 163, 184, 0.55);
+  font-size: 12.5px;
+}
+
+.scene-expression-input:focus {
+  border-color: #fbbf24;
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.14);
+}
+
 .scene-textarea {
   width: 100%;
   min-height: 160px;
@@ -1494,7 +1517,30 @@
     height: 220px !important;
   }
 
-  .scene-textarea {
+  .scene-expression-input {
+  width: 100%;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: rgba(4, 12, 34, 0.72);
+  border: 1px solid rgba(251, 191, 36, 0.25);
+  color: #fde68a;
+  font-size: 13px;
+  outline: none;
+  font-family: inherit;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.scene-expression-input::placeholder {
+  color: rgba(148, 163, 184, 0.55);
+  font-size: 12.5px;
+}
+
+.scene-expression-input:focus {
+  border-color: #fbbf24;
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.14);
+}
+
+.scene-textarea {
     min-height: 130px !important;
     font-size: 14px !important;
     padding: 12px 14px !important;

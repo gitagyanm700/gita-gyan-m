@@ -174,68 +174,162 @@ async function resampleAudioBufferNatural(audioCtx, buffer, playbackRate = 1.0) 
 }
 
 /**
- * Split scene text into expressive sentences while preserving quotes, ?, !, । so each sentence gets its own tone
+ * Strip inline [expression prompt] tags from dialogue so subtitles show only clean spoken text
  */
-function splitExpressiveSentences(rawText) {
-  if (!rawText || typeof rawText !== "string") return [];
-  const normalized = rawText.replace(/\r\n/g, "\n").trim();
-  if (!normalized) return [];
-
-  const blocks = normalized
-    .split(/\n+/)
-    .map((b) => b.trim())
-    .filter(Boolean);
-
-  const sentences = [];
-  blocks.forEach((block) => {
-    const parts = block.split(/(?<=[.!?।॥])\s+/).map((p) => p.trim()).filter(Boolean);
-    parts.forEach((p) => {
-      if (p.length > 0) sentences.push(p);
-    });
-  });
-
-  // Cap to max 10 chunks per scene by merging tiny fragments so API stays fast
-  if (sentences.length > 10) {
-    const merged = [];
-    const chunkSize = Math.ceil(sentences.length / 10);
-    for (let i = 0; i < sentences.length; i += chunkSize) {
-      merged.push(sentences.slice(i, i + chunkSize).join(" "));
-    }
-    return merged;
-  }
-
-  return sentences;
+export function stripExpressionTags(rawText) {
+  if (!rawText || typeof rawText !== "string") return "";
+  return rawText
+    .replace(/\[[^\[\]\n]{1,120}\]\s*/g, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
 }
 
 /**
- * Detect dialogue / sentence emotion (question, excited, angry, sad, mystery, dialogue, neutral)
- * Adjusts both TTS rate and natural OfflineAudioContext pitch so every sentence speaks with real expression!
+ * Parse a user-provided expression / delivery prompt (Gujarati, Hindi, or English)
+ * into concrete prosody controls (rateDelta, pitchMul, gainMul, pauseSec).
  */
-function detectSentenceEmotion(sentence) {
-  const s = String(sentence || "").trim();
-  const lower = s.toLowerCase();
+function parseExpressionPrompt(promptStr) {
+  const raw = String(promptStr || "").trim().toLowerCase();
+  if (!raw) {
+    return { rateDelta: 0, pitchMul: 1.0, gainMul: 1.0, pauseSec: 0.20 };
+  }
 
-  const hasQuotes = /["“”'‘’«»]/.test(s) || /^[^\s:]{1,25}\s*[:：]/.test(s);
-  const isQuestion = /\?/.test(s) || /^(શું|કેમ|ક્યાં|કોણ|ક્યારે|કેવી|કેવો|કેવું|क्या|क्यों|कहाँ|कौन|कब|कैसे|what|why|where|who|when|how)\b/i.test(lower);
-  const isAngry = /(ગુસ્સ|ક્રોધ|ચીસ|ખબરદાર|ચૂપ|રોકો|ધમકી|લડ|गुस्स|क्रोध|चिल्ल|खबरदार|चुप|रुक|angry|shout|furious|stop|shut)/i.test(lower);
-  const isSad = /(દુઃખ|દુખ|રડ|આંસુ|ઉદાસ|પીડા|માફ|દર્દ|બિચાર|નિરાશ|दुख|दुःख|रो|आंसू|उदास|दर्द|माफ|निराश|sad|cry|tears|sorry|pain|hurt)/i.test(lower);
-  const isMystery = /(રહસ્ય|અચાનક|ચુપચાપ|ડર|ભય|અંધાર|છુપા|ચમત્કાર|रहस्य|अचानक|चुपचाप|डर|भय|अंधेर|छुप|secret|sudden|fear|dark|whisper|mystery)/i.test(lower);
-  const isExcited = /!/.test(s) || /(વાહ|અરે|ખુશ|આનંદ|હસી|મજા|શાબાશ|બહુ સરસ|वाह|अरे|खुश|आनंद|मज़ा|शाबाश|wow|yay|happy|hurray|amazing)/i.test(lower);
+  let rateDelta = 0;
+  let pitchMul = 1.0;
+  let gainMul = 1.0;
+  let pauseSec = 0.20;
 
-  if (isAngry) return { mood: "angry", rateDelta: 6, pitchMul: 0.955, pauseSec: 0.22 };
-  if (isSad) return { mood: "sad", rateDelta: -14, pitchMul: 0.925, pauseSec: 0.30 };
-  if (isMystery) return { mood: "mystery", rateDelta: -12, pitchMul: 0.915, pauseSec: 0.30 };
-  if (isQuestion) return { mood: "question", rateDelta: 4, pitchMul: 1.045, pauseSec: 0.24 };
-  if (isExcited) return { mood: "excited", rateDelta: 8, pitchMul: 1.065, pauseSec: 0.20 };
-  if (hasQuotes) return { mood: "dialogue", rateDelta: 3, pitchMul: 1.035, pauseSec: 0.20 };
-  return { mood: "neutral", rateDelta: 0, pitchMul: 1.0, pauseSec: 0.18 };
+  // Emotion / Acting style
+  if (/(ગુસ્સ|ક્રોધ|ચીસ|ધમકી|ભડકી|કડક|गुस्स|क्रोध|चिल्ल|angry|furious|shout|rage|strict|scold)/.test(raw)) {
+    rateDelta += 10;
+    pitchMul *= 0.94;
+    gainMul *= 1.15;
+    pauseSec = 0.16;
+  } else if (/(દુઃખ|દુખ|રડ|આંસુ|ઉદાસ|નિરાશ|માફ|દયા|કરગરી|ગમગીન|दुख|दुःख|रो|आंसू|उदास|sad|cry|tears|emotional|sorrow|hurt|sorry)/.test(raw)) {
+    rateDelta -= 18;
+    pitchMul *= 0.92;
+    gainMul *= 0.90;
+    pauseSec = 0.34;
+  } else if (/(રહસ્ય|ફૂસફૂસ|ચુપચાપ|ડર|ભય|ભયાનક|સસ્પેન્સ|रहस्य|फुसफुस|चुपचाप|डर|भय|whisper|mystery|scary|fear|suspense|dark|spooky)/.test(raw)) {
+    rateDelta -= 16;
+    pitchMul *= 0.90;
+    gainMul *= 0.85;
+    pauseSec = 0.32;
+  } else if (/(ખુશ|હસ|આનંદ|ઉત્સાહ|મજા|જોશ|વાહ|खुश|हंस|आनंद|उत्साह|मज़ा|जोश|happy|excited|laugh|joy|energetic|cheerful|fun)/.test(raw)) {
+    rateDelta += 10;
+    pitchMul *= 1.07;
+    gainMul *= 1.08;
+    pauseSec = 0.16;
+  } else if (/(પ્રશ્ન|સવાલ|આશ્ચર્ય|નવાઈ|ચોંકી|सवाल|आश्चर्य|question|curious|surprised|shocked|confused)/.test(raw)) {
+    rateDelta += 4;
+    pitchMul *= 1.06;
+    pauseSec = 0.24;
+  } else if (/(ગંભીર|ભારે|રાજા|અધિકાર|ગૌરવ|गंभीर|भारी|राजा|serious|deep|heavy|royal|king|command|authoritative)/.test(raw)) {
+    rateDelta -= 10;
+    pitchMul *= 0.87;
+    gainMul *= 1.08;
+    pauseSec = 0.26;
+  } else if (/(શાંત|પ્રેમ|મીઠા|હળવે|દયાળુ|शांत|प्यार|मीठा|calm|peaceful|gentle|loving|sweet|warm)/.test(raw)) {
+    rateDelta -= 8;
+    pitchMul *= 1.02;
+    pauseSec = 0.26;
+  } else if (/(બાળક|નાના|ક્યૂટ|મસ્તી|તોફાની|बच्चे|क्यूट|cute|child|baby|playful|cartoon)/.test(raw)) {
+    rateDelta += 4;
+    pitchMul *= 1.12;
+    pauseSec = 0.16;
+  }
+
+  // Explicit speed modifiers (can combine with any emotion)
+  if (/(ઝડપ|ફટાફટ|જલ્દી|તેજ|तेज़|जल्दी|fast|quick|rapid)/.test(raw)) {
+    rateDelta += 16;
+  } else if (/(બહુ ધીમ|એકદમ ધીમ|ખૂબ ધીમ|very slow)/.test(raw)) {
+    rateDelta -= 20;
+  } else if (/(ધીમ|આરામ|धीरे|slow|relaxed)/.test(raw)) {
+    rateDelta -= 12;
+  }
+
+  // Explicit volume / pitch modifiers
+  if (/(જોરથી|મોટા અવાજ|મોટેથી|ज़ोर से|loud)/.test(raw)) {
+    gainMul *= 1.15;
+  } else if (/(ધીમા અવાજ|ધીમેથી બોલ|softly|quiet)/.test(raw)) {
+    gainMul *= 0.85;
+  }
+
+  if (/(ઊંચા અવાજ|પાતળા|high pitch|thin|squeaky)/.test(raw)) {
+    pitchMul *= 1.08;
+  } else if (/(નીચા અવાજ|ઘેરા|low pitch|bass)/.test(raw)) {
+    pitchMul *= 0.90;
+  }
+
+  return {
+    rateDelta: Math.max(-32, Math.min(35, rateDelta)),
+    pitchMul: Math.max(0.78, Math.min(1.26, pitchMul)),
+    gainMul: Math.max(0.65, Math.min(1.3, gainMul)),
+    pauseSec,
+  };
+}
+
+/**
+ * Split scene text by inline [expression prompt] tags if present,
+ * otherwise keep the entire scene as one block using the scene-level expressionPrompt.
+ */
+function splitPromptTaggedSegments(rawText, defaultPrompt = "") {
+  const normalized = String(rawText || "").replace(/\r\n/g, "\n").trim();
+  if (!normalized) return [];
+
+  const tagRegex = /\[([^\[\]\n]{1,120})\]/g;
+  if (!tagRegex.test(normalized)) {
+    return [{ prompt: String(defaultPrompt || "").trim(), text: normalized }];
+  }
+
+  tagRegex.lastIndex = 0;
+  const segments = [];
+  let lastIndex = 0;
+  let currentPrompt = String(defaultPrompt || "").trim();
+  let match;
+
+  while ((match = tagRegex.exec(normalized)) !== null) {
+    const chunk = normalized.slice(lastIndex, match.index).trim();
+    if (chunk) {
+      segments.push({ prompt: currentPrompt, text: chunk });
+    }
+    currentPrompt = match[1].trim() || String(defaultPrompt || "").trim();
+    lastIndex = match.index + match[0].length;
+  }
+
+  const tail = normalized.slice(lastIndex).trim();
+  if (tail) {
+    segments.push({ prompt: currentPrompt, text: tail });
+  }
+
+  return segments.length > 0
+    ? segments
+    : [{ prompt: String(defaultPrompt || "").trim(), text: stripExpressionTags(normalized) }];
 }
 
 function adjustRatePercent(baseRateStr, deltaPct) {
   const m = String(baseRateStr || "+0%").match(/^([+-]?\d+)%$/);
   const baseVal = m ? parseInt(m[1], 10) : 0;
-  const clamped = Math.max(-25, Math.min(28, baseVal + deltaPct));
+  const clamped = Math.max(-35, Math.min(40, baseVal + deltaPct));
   return clamped >= 0 ? `+${clamped}%` : `${clamped}%`;
+}
+
+function applyGainToAudioBuffer(audioCtx, buffer, gainMul = 1.0) {
+  if (!buffer || Math.abs(gainMul - 1.0) < 0.03) return buffer;
+  try {
+    const out = audioCtx.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
+    for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+      const src = buffer.getChannelData(ch);
+      const dst = out.getChannelData(ch);
+      for (let i = 0; i < src.length; i++) {
+        const v = src[i] * gainMul;
+        dst[i] = v > 0.98 ? 0.98 : v < -0.98 ? -0.98 : v;
+      }
+    }
+    return out;
+  } catch (e) {
+    return buffer;
+  }
 }
 
 async function fetchSingleUtteranceBuffer(audioCtx, cleanSpeechText, lang, apiVoice, effectiveRate, playbackRate) {
@@ -320,7 +414,7 @@ function cleanTextForSpeechEngine(rawStr) {
     .trim();
 }
 
-export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male", customRate = null) {
+export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male", customRate = null, expressionPrompt = "") {
   if (!text || !text.trim()) {
     return createSilentBuffer(audioCtx, 3);
   }
@@ -339,43 +433,48 @@ export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male
   };
   const profile = voiceProfileMap[normalizedVoice] || voiceProfileMap.male;
   const baseRate = customRate || (lang === "sa" ? "+0%" : profile.rate);
+  const promptKey = String(expressionPrompt || "").trim();
 
-  const cacheKey = `${lang}_${normalizedVoice}_${baseRate}_expr_${text.trim()}`;
+  const cacheKey = `${lang}_${normalizedVoice}_${baseRate}_p_${promptKey}_${text.trim()}`;
   if (ttsAudioMemoryCache.has(cacheKey)) {
     return ttsAudioMemoryCache.get(cacheKey);
   }
 
-  // Split into individual sentences & apply dialogue/emotion tone per sentence
-  const rawSentences = customRate ? [text.trim()] : splitExpressiveSentences(text);
-  const validSentences = rawSentences.length > 0 ? rawSentences : [text.trim()];
+  // Split by inline [expression prompt] tags if present, otherwise use scene-level expressionPrompt
+  const segments = customRate
+    ? [{ prompt: "", text: stripExpressionTags(text) }]
+    : splitPromptTaggedSegments(text, promptKey);
+  const validSegments = segments.filter((seg) => cleanTextForSpeechEngine(seg.text).length > 0);
 
-  const sentenceBuffers = await Promise.all(
-    validSentences.map(async (sent) => {
-      const cleanSent = cleanTextForSpeechEngine(sent);
-      if (!cleanSent) return null;
+  const segBuffers = await Promise.all(
+    validSegments.map(async (seg) => {
+      const cleanSeg = cleanTextForSpeechEngine(seg.text);
+      if (!cleanSeg) return null;
 
-      const emotion = customRate
-        ? { mood: "neutral", rateDelta: 0, pitchMul: 1.0, pauseSec: 0.18 }
-        : detectSentenceEmotion(sent);
+      const expr = customRate
+        ? { rateDelta: 0, pitchMul: 1.0, gainMul: 1.0, pauseSec: 0.20 }
+        : parseExpressionPrompt(seg.prompt);
 
-      const sentRate = customRate
+      const segRate = customRate
         ? baseRate
-        : adjustRatePercent(baseRate, emotion.rateDelta);
-      const sentPlaybackRate = profile.playbackRate * emotion.pitchMul;
+        : adjustRatePercent(baseRate, expr.rateDelta);
+      const segPlaybackRate = profile.playbackRate * expr.pitchMul;
 
       const buf = await fetchSingleUtteranceBuffer(
         audioCtx,
-        cleanSent,
+        cleanSeg,
         lang,
         profile.apiVoice,
-        sentRate,
-        sentPlaybackRate
+        segRate,
+        segPlaybackRate
       );
-      return buf ? { buf: trimAudioSilence(audioCtx, buf), pauseSec: emotion.pauseSec } : null;
+      if (!buf) return null;
+      const gained = applyGainToAudioBuffer(audioCtx, buf, expr.gainMul);
+      return { buf: trimAudioSilence(audioCtx, gained), pauseSec: expr.pauseSec };
     })
   );
 
-  const readyParts = sentenceBuffers.filter(Boolean);
+  const readyParts = segBuffers.filter(Boolean);
   if (readyParts.length === 1) {
     ttsAudioMemoryCache.set(cacheKey, readyParts[0].buf);
     return readyParts[0].buf;
@@ -916,7 +1015,9 @@ export async function createStoryVideoRenderer({
           audioCtx,
           sc.text,
           sc.lang || lang || "gu",
-          sc.voice || voice || "male"
+          sc.voice || voice || "male",
+          null,
+          sc.expressionPrompt || ""
         );
       } else if (!audioBuf) {
         audioBuf = createSilentBuffer(audioCtx, 3);
@@ -959,7 +1060,7 @@ export async function createStoryVideoRenderer({
     currentClock = endTime + SCENE_PAUSE;
 
     // Pre-calculate line wrapping once to eliminate 60fps text-measurement overhead!
-    const wrappedData = wrapStoryLines(ctx, sc.text, cardW_measure - 50);
+    const wrappedData = wrapStoryLines(ctx, stripExpressionTags(sc.text), cardW_measure - 50);
 
     loadedScenes.push({
       ...sc,
@@ -1132,7 +1233,7 @@ export async function createStoryVideoRenderer({
 
       // Setup typography (pre-computed wrapping to avoid real-time layout thrashing)
       ctx.font = `600 ${fontSize}px 'Noto Sans Gujarati', 'Noto Sans Devanagari', 'Mukta', sans-serif`;
-      const wrapped = activeScene.wrappedData || wrapStoryLines(ctx, activeScene.text, cardW - 50);
+      const wrapped = activeScene.wrappedData || wrapStoryLines(ctx, stripExpressionTags(activeScene.text), cardW - 50);
       const lines = wrapped.lines;
       const totalWords = wrapped.totalWords;
 
@@ -1561,7 +1662,7 @@ export async function exportStoryAudioWav({
 
     let buf = sc.audioBuffer;
     if (!buf && sc.text) {
-      buf = await fetchSceneAudio(audioCtx, sc.text, sc.lang || lang, sc.voice || voice);
+      buf = await fetchSceneAudio(audioCtx, sc.text, sc.lang || lang, sc.voice || voice, null, sc.expressionPrompt || "");
     }
     if (buf) {
       buffers.push(buf);

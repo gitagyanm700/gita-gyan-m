@@ -60,6 +60,7 @@ const INITIAL_SCENES = [
     id: "sc_1",
     sceneTitle: "સીન ૧",
     text: "",
+    expressionPrompt: "",
     imageSrc: null,
     audioBuffer: null,
     audioDuration: 0,
@@ -68,6 +69,7 @@ const INITIAL_SCENES = [
     id: "sc_2",
     sceneTitle: "સીન ૨",
     text: "",
+    expressionPrompt: "",
     imageSrc: null,
     audioBuffer: null,
     audioDuration: 0,
@@ -124,6 +126,7 @@ export default function StoryVideoCreator() {
       videoStyle: String(vs || "spiritual"),
       scenes: (scs || []).map((s) => ({
         text: String(s.text || ""),
+        expressionPrompt: String(s.expressionPrompt || ""),
         imageSrc: String(s.imageSrc || ""),
         imageName: String(s.imageName || ""),
         hasBlob: Boolean(s.imageBlob),
@@ -847,7 +850,7 @@ export default function StoryVideoCreator() {
 
       let buf = scene.audioBuffer;
       if (!buf) {
-        buf = await fetchSceneAudio(ctx, scene.text, lang, voice);
+        buf = await fetchSceneAudio(ctx, scene.text, lang, voice, null, scene.expressionPrompt || "");
         // Cache in scene state
         setScenes((prev) =>
           prev.map((s) =>
@@ -984,6 +987,7 @@ export default function StoryVideoCreator() {
         id: newId,
         sceneTitle: `સીન ${prev.length + 1}`,
         text: "",
+        expressionPrompt: "",
         imageSrc: null,
         audioBuffer: null,
         audioDuration: 0,
@@ -994,6 +998,12 @@ export default function StoryVideoCreator() {
   function updateSceneText(sceneId, text) {
     setScenes((prev) =>
       prev.map((s) => (s.id === sceneId ? { ...s, text, audioBuffer: null } : s))
+    );
+  }
+
+  function updateSceneExpressionPrompt(sceneId, expressionPrompt) {
+    setScenes((prev) =>
+      prev.map((s) => (s.id === sceneId ? { ...s, expressionPrompt, audioBuffer: null } : s))
     );
   }
 
@@ -1681,6 +1691,14 @@ export default function StoryVideoCreator() {
 
                 {/* Script Box */}
                 <div className="scene-script-box">
+                  <input
+                    type="text"
+                    className="scene-expression-input"
+                    value={scene.expressionPrompt || ""}
+                    onChange={(e) => updateSceneExpressionPrompt(scene.id, e.target.value)}
+                    placeholder="🎭 બોલવાની રીત / Expression (દા.ત. ગુસ્સાથી જોરથી, ધીમે અને દુઃખી, ખુશ થઈને... અથવા લખાણમાં [પ્રોમ્પ્ટ] વાપરો)"
+                  />
+
                   <textarea
                     className="scene-textarea"
                     value={scene.text}
