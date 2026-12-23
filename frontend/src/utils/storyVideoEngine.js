@@ -147,51 +147,27 @@ function normalizeVoiceGender(voice) {
 }
 
 /**
- * Duration-preserving Overlap-Add (OLA) Pitch Shifter using Hann window.
- * Gives every Baby & Cartoon voice a genuinely distinct vocal pitch while keeping exact speech timing.
+ * Studio-clean natural vocal pitch/timbre resampling using native OfflineAudioContext.
+ * Zero metallic/robotic phase artifacts; paired with compensating TTS rate so speaking speed stays natural.
  */
-function shiftAudioBufferPitch(audioCtx, buffer, semitones = 0) {
-  if (!buffer || !semitones || Math.abs(semitones) < 0.1) return buffer;
+async function resampleAudioBufferNatural(audioCtx, buffer, playbackRate = 1.0) {
+  if (!buffer || !playbackRate || Math.abs(playbackRate - 1.0) < 0.02) return buffer;
   try {
-    const pitchRatio = Math.pow(2, semitones / 12);
-    const sampleRate = buffer.sampleRate;
-    const numChannels = buffer.numberOfChannels;
-    const len = buffer.length;
+    const sampleRate = buffer.sampleRate || 44100;
+    const numChannels = buffer.numberOfChannels || 1;
+    const newLength = Math.max(1, Math.round(buffer.length / playbackRate));
 
-    const winSize = 1024;
-    const hopOut = 256; // 75% overlap -> Hann sum = 2.0
-    const hann = new Float32Array(winSize);
-    for (let i = 0; i < winSize; i++) {
-      hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (winSize - 1)));
-    }
+    const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!OfflineCtx) return buffer;
 
-    const outBuf = audioCtx.createBuffer(numChannels, len, sampleRate);
+    const offlineCtx = new OfflineCtx(numChannels, newLength, sampleRate);
+    const source = offlineCtx.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = playbackRate;
+    source.connect(offlineCtx.destination);
+    source.start(0);
 
-    for (let ch = 0; ch < numChannels; ch++) {
-      const input = buffer.getChannelData(ch);
-      const output = outBuf.getChannelData(ch);
-
-      for (let outStart = 0; outStart < len; outStart += hopOut) {
-        const halfInSpan = (winSize * pitchRatio) / 2;
-        const centerIn = outStart + winSize / 2;
-        const inOrigin = centerIn - halfInSpan;
-
-        for (let i = 0; i < winSize; i++) {
-          const outIdx = outStart + i;
-          if (outIdx >= len) break;
-
-          const inPos = inOrigin + i * pitchRatio;
-          if (inPos >= 0 && inPos < len - 1) {
-            const idx0 = Math.floor(inPos);
-            const frac = inPos - idx0;
-            const sample = input[idx0] * (1 - frac) + input[idx0 + 1] * frac;
-            output[outIdx] += sample * hann[i] * 0.5;
-          }
-        }
-      }
-    }
-
-    return outBuf;
+    return await offlineCtx.startRendering();
   } catch (e) {
     return buffer;
   }
@@ -203,15 +179,16 @@ export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male
   }
 
   const normalizedVoice = normalizeVoiceGender(voice);
+  // Compensate TTS speaking rate for natural playbackRate shift (zero robotic artifacts!)
   const voiceProfileMap = {
-    male: { apiVoice: "male", semitones: 0, rate: "+14%" },
-    female: { apiVoice: "female", semitones: 0, rate: "+14%" },
-    baby_girl: { apiVoice: "female", semitones: 5.5, rate: "+12%" },
-    baby_boy: { apiVoice: "male", semitones: 6.0, rate: "+12%" },
-    cartoon_chipmunk: { apiVoice: "female", semitones: 8.5, rate: "+18%" },
-    cartoon_hero: { apiVoice: "male", semitones: 3.5, rate: "+16%" },
-    cartoon_dadi: { apiVoice: "female", semitones: -2.8, rate: "+2%" },
-    cartoon_dada: { apiVoice: "male", semitones: -3.5, rate: "+2%" },
+    male: { apiVoice: "male", playbackRate: 1.0, rate: "+14%" },
+    female: { apiVoice: "female", playbackRate: 1.0, rate: "+14%" },
+    baby_girl: { apiVoice: "female", playbackRate: 1.24, rate: "-10%" },
+    baby_boy: { apiVoice: "male", playbackRate: 1.26, rate: "-12%" },
+    cartoon_chipmunk: { apiVoice: "female", playbackRate: 1.38, rate: "-12%" },
+    cartoon_hero: { apiVoice: "male", playbackRate: 1.16, rate: "-4%" },
+    cartoon_dadi: { apiVoice: "female", playbackRate: 0.88, rate: "+16%" },
+    cartoon_dada: { apiVoice: "male", playbackRate: 0.86, rate: "+18%" },
   };
   const profile = voiceProfileMap[normalizedVoice] || voiceProfileMap.male;
   const effectiveRate = customRate || (lang === "sa" ? "+0%" : profile.rate);
@@ -281,8 +258,8 @@ export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male
           if (arrayBuffer && arrayBuffer.byteLength > 200) {
             const rawBuffer = await audioCtx.decodeAudioData(arrayBuffer);
             const finalBuffer =
-              profile.semitones !== 0
-                ? shiftAudioBufferPitch(audioCtx, rawBuffer, profile.semitones)
+              Math.abs(profile.playbackRate - 1.0) >= 0.02
+                ? await resampleAudioBufferNatural(audioCtx, rawBuffer, profile.playbackRate)
                 : rawBuffer;
             ttsAudioMemoryCache.set(cacheKey, finalBuffer);
             return finalBuffer;
