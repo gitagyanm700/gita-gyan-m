@@ -96,10 +96,58 @@ const synthesizeBuffer = async (text, lang = "gu", customRate = null, { cacheInM
     return inFlightSynthesis.get(cacheKey);
   }
 
+/**
+ * Reliable fallback TTS via Google Translate TTS (chunked <=180 chars per request)
+ * Used automatically when MsEdgeTTS fails or is rate-limited on cloud IPs.
+ */
+async function synthesizeGoogleFallback(cleanText, voiceLang = "gu") {
+  const tlMap = { gu: "gu", hi: "hi", en: "en", sa: "hi" };
+  const tl = tlMap[voiceLang] || "gu";
+  const words = String(cleanText || "").trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return null;
+
+  const chunks = [];
+  let current = "";
+  for (const w of words) {
+    if ((current + " " + w).trim().length > 170) {
+      if (current.trim()) chunks.push(current.trim());
+      current = w;
+    } else {
+      current = (current + " " + w).trim();
+    }
+  }
+  if (current.trim()) chunks.push(current.trim());
+
+  const mp3Parts = [];
+  for (const part of chunks) {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 10000);
+    try {
+      const url = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(part)}&tl=${tl}&client=tw-ob`;
+      const resp = await fetch(url, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+          Referer: "https://translate.google.com/",
+        },
+        signal: ctrl.signal,
+      });
+      clearTimeout(tid);
+      if (!resp.ok) return null;
+      const arrBuf = await resp.arrayBuffer();
+      if (!arrBuf || arrBuf.byteLength < 100) return null;
+      mp3Parts.push(Buffer.from(arrBuf));
+    } catch (e) {
+      clearTimeout(tid);
+      return null;
+    }
+  }
+  return mp3Parts.length > 0 ? Buffer.concat(mp3Parts) : null;
+}
+
   const synthPromise = (async () => {
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
       try {
-        const tts = new MsEdgeTTS({ connectionTimeoutMs: 25000, synthesisTimeoutMs: 60000 });
+        const tts = new MsEdgeTTS({ connectionTimeoutMs: 12000, synthesisTimeoutMs: 30000 });
         await tts.setMetadata(selectedVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
         const { audioStream } = tts.toStream(cleanText, prosodyOptions);
 
@@ -117,9 +165,22 @@ const synthesizeBuffer = async (text, lang = "gu", customRate = null, { cacheInM
           return audioBuffer;
         }
       } catch (err) {
-        if (attempt < 3) await new Promise((r) => setTimeout(r, 500 * attempt));
+        if (attempt < 2) await new Promise((r) => setTimeout(r, 400));
       }
     }
+
+    // Fallback to Google Translate TTS if MsEdgeTTS failed
+    try {
+      const fallbackBuf = await synthesizeGoogleFallback(cleanText, params.voiceLang);
+      if (fallbackBuf && fallbackBuf.length > 0) {
+        if (cacheInMemory) setMemoryCache(cacheKey, fallbackBuf);
+        fs.promises.writeFile(diskPath, fallbackBuf).catch(() => {});
+        return fallbackBuf;
+      }
+    } catch (fallbackErr) {
+      console.warn("Google TTS fallback failed:", fallbackErr.message);
+    }
+
     return null;
   })();
 

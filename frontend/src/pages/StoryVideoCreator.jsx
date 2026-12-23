@@ -851,6 +851,11 @@ export default function StoryVideoCreator() {
       let buf = scene.audioBuffer;
       if (!buf) {
         buf = await fetchSceneAudio(ctx, scene.text, lang, voice, null, scene.expressionPrompt || "");
+        if (buf?._isSilentFallback) {
+          setPlayingSceneId(null);
+          alert("સર્વર પરથી ઓડિયો મળી શક્યો નથી. કૃપા કરીને થોડી વાર પછી ફરી પ્રયાસ કરો.");
+          return;
+        }
         // Cache in scene state
         setScenes((prev) =>
           prev.map((s) =>

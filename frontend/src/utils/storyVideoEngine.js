@@ -577,7 +577,11 @@ export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male
   console.warn("Could not fetch TTS audio from any backend, using silent fallback (not cached)");
   const wordCount = text.trim().split(/\s+/).length;
   const estDuration = Math.max(3, Math.round(wordCount / 2.5));
-  return createSilentBuffer(audioCtx, estDuration);
+  const silent = createSilentBuffer(audioCtx, estDuration);
+  try {
+    silent._isSilentFallback = true;
+  } catch (e) {}
+  return silent;
 }
 
 /**
