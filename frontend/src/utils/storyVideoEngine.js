@@ -173,49 +173,77 @@ async function resampleAudioBufferNatural(audioCtx, buffer, playbackRate = 1.0) 
   }
 }
 
-export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male", customRate = null) {
-  if (!text || !text.trim()) {
-    return createSilentBuffer(audioCtx, 3);
+/**
+ * Split scene text into expressive sentences while preserving quotes, ?, !, । so each sentence gets its own tone
+ */
+function splitExpressiveSentences(rawText) {
+  if (!rawText || typeof rawText !== "string") return [];
+  const normalized = rawText.replace(/\r\n/g, "\n").trim();
+  if (!normalized) return [];
+
+  const blocks = normalized
+    .split(/\n+/)
+    .map((b) => b.trim())
+    .filter(Boolean);
+
+  const sentences = [];
+  blocks.forEach((block) => {
+    const parts = block.split(/(?<=[.!?।॥])\s+/).map((p) => p.trim()).filter(Boolean);
+    parts.forEach((p) => {
+      if (p.length > 0) sentences.push(p);
+    });
+  });
+
+  // Cap to max 10 chunks per scene by merging tiny fragments so API stays fast
+  if (sentences.length > 10) {
+    const merged = [];
+    const chunkSize = Math.ceil(sentences.length / 10);
+    for (let i = 0; i < sentences.length; i += chunkSize) {
+      merged.push(sentences.slice(i, i + chunkSize).join(" "));
+    }
+    return merged;
   }
 
-  const normalizedVoice = normalizeVoiceGender(voice);
-  // Compensate TTS speaking rate for natural playbackRate shift (zero robotic artifacts!)
-  const voiceProfileMap = {
-    male: { apiVoice: "male", playbackRate: 1.0, rate: "+14%" },
-    female: { apiVoice: "female", playbackRate: 1.0, rate: "+14%" },
-    baby_girl: { apiVoice: "female", playbackRate: 1.24, rate: "-10%" },
-    baby_boy: { apiVoice: "male", playbackRate: 1.26, rate: "-12%" },
-    cartoon_chipmunk: { apiVoice: "female", playbackRate: 1.38, rate: "-12%" },
-    cartoon_hero: { apiVoice: "male", playbackRate: 1.16, rate: "-4%" },
-    cartoon_dadi: { apiVoice: "female", playbackRate: 0.88, rate: "+16%" },
-    cartoon_dada: { apiVoice: "male", playbackRate: 0.86, rate: "+18%" },
-  };
-  const profile = voiceProfileMap[normalizedVoice] || voiceProfileMap.male;
-  const effectiveRate = customRate || (lang === "sa" ? "+0%" : profile.rate);
+  return sentences;
+}
 
-  // Pre-clean text: remove quotes, brackets, newlines, and awkward dashes that cause unnatural pauses between words/sentences
-  const cleanSpeechText = text
-    .replace(/\r?\n+/g, " ")
-    .replace(/["'“”‘’«»`]/g, "")
-    .replace(/[\(\)\[\]\{\}]/g, " ")
-    .replace(/[\u2014\u2013\-_—–]+/g, " ")
-    .replace(/\s*[:;：；]\s*/g, ", ")
-    .replace(/\.{2,}/g, ".")
-    .replace(/\s*([,।\.!?])\s*([,।\.!?])+/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim();
+/**
+ * Detect dialogue / sentence emotion (question, excited, angry, sad, mystery, dialogue, neutral)
+ * Adjusts both TTS rate and natural OfflineAudioContext pitch so every sentence speaks with real expression!
+ */
+function detectSentenceEmotion(sentence) {
+  const s = String(sentence || "").trim();
+  const lower = s.toLowerCase();
 
-  const cacheKey = `${lang}_${normalizedVoice}_${effectiveRate}_${cleanSpeechText}`;
-  if (ttsAudioMemoryCache.has(cacheKey)) {
-    return ttsAudioMemoryCache.get(cacheKey);
-  }
+  const hasQuotes = /["“”'‘’«»]/.test(s) || /^[^\s:]{1,25}\s*[:：]/.test(s);
+  const isQuestion = /\?/.test(s) || /^(શું|કેમ|ક્યાં|કોણ|ક્યારે|કેવી|કેવો|કેવું|क्या|क्यों|कहाँ|कौन|कब|कैसे|what|why|where|who|when|how)\b/i.test(lower);
+  const isAngry = /(ગુસ્સ|ક્રોધ|ચીસ|ખબરદાર|ચૂપ|રોકો|ધમકી|લડ|गुस्स|क्रोध|चिल्ल|खबरदार|चुप|रुक|angry|shout|furious|stop|shut)/i.test(lower);
+  const isSad = /(દુઃખ|દુખ|રડ|આંસુ|ઉદાસ|પીડા|માફ|દર્દ|બિચાર|નિરાશ|दुख|दुःख|रो|आंसू|उदास|दर्द|माफ|निराश|sad|cry|tears|sorry|pain|hurt)/i.test(lower);
+  const isMystery = /(રહસ્ય|અચાનક|ચુપચાપ|ડર|ભય|અંધાર|છુપા|ચમત્કાર|रहस्य|अचानक|चुपचाप|डर|भय|अंधेर|छुप|secret|sudden|fear|dark|whisper|mystery)/i.test(lower);
+  const isExcited = /!/.test(s) || /(વાહ|અરે|ખુશ|આનંદ|હસી|મજા|શાબાશ|બહુ સરસ|वाह|अरे|खुश|आनंद|मज़ा|शाबाश|wow|yay|happy|hurray|amazing)/i.test(lower);
 
+  if (isAngry) return { mood: "angry", rateDelta: 6, pitchMul: 0.955, pauseSec: 0.22 };
+  if (isSad) return { mood: "sad", rateDelta: -14, pitchMul: 0.925, pauseSec: 0.30 };
+  if (isMystery) return { mood: "mystery", rateDelta: -12, pitchMul: 0.915, pauseSec: 0.30 };
+  if (isQuestion) return { mood: "question", rateDelta: 4, pitchMul: 1.045, pauseSec: 0.24 };
+  if (isExcited) return { mood: "excited", rateDelta: 8, pitchMul: 1.065, pauseSec: 0.20 };
+  if (hasQuotes) return { mood: "dialogue", rateDelta: 3, pitchMul: 1.035, pauseSec: 0.20 };
+  return { mood: "neutral", rateDelta: 0, pitchMul: 1.0, pauseSec: 0.18 };
+}
+
+function adjustRatePercent(baseRateStr, deltaPct) {
+  const m = String(baseRateStr || "+0%").match(/^([+-]?\d+)%$/);
+  const baseVal = m ? parseInt(m[1], 10) : 0;
+  const clamped = Math.max(-25, Math.min(28, baseVal + deltaPct));
+  return clamped >= 0 ? `+${clamped}%` : `${clamped}%`;
+}
+
+async function fetchSingleUtteranceBuffer(audioCtx, cleanSpeechText, lang, apiVoice, effectiveRate, playbackRate) {
   const isLocalHost =
     typeof window !== "undefined" &&
     (window.location.hostname === "localhost" ||
       window.location.hostname === "127.0.0.1");
 
-  // Determine priority order: if localhost and not marked dead, try 5000 first, else cloud directly
   const allEndpoints = isLocalHost
     ? [
         "http://localhost:5000",
@@ -245,7 +273,7 @@ export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male
           body: JSON.stringify({
             text: cleanSpeechText,
             lang: lang || "gu",
-            voice: profile.apiVoice,
+            voice: apiVoice,
             rate: effectiveRate,
           }),
           signal: ctrl.signal,
@@ -258,10 +286,9 @@ export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male
           if (arrayBuffer && arrayBuffer.byteLength > 200) {
             const rawBuffer = await audioCtx.decodeAudioData(arrayBuffer);
             const finalBuffer =
-              Math.abs(profile.playbackRate - 1.0) >= 0.02
-                ? await resampleAudioBufferNatural(audioCtx, rawBuffer, profile.playbackRate)
+              Math.abs(playbackRate - 1.0) >= 0.02
+                ? await resampleAudioBufferNatural(audioCtx, rawBuffer, playbackRate)
                 : rawBuffer;
-            ttsAudioMemoryCache.set(cacheKey, finalBuffer);
             return finalBuffer;
           }
         }
@@ -275,6 +302,96 @@ export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male
           await new Promise((r) => setTimeout(r, 800));
         }
       }
+    }
+  }
+  return null;
+}
+
+function cleanTextForSpeechEngine(rawStr) {
+  return String(rawStr || "")
+    .replace(/\r?\n+/g, " ")
+    .replace(/["'“”‘’«»`]/g, "")
+    .replace(/[\(\)\[\]\{\}]/g, " ")
+    .replace(/[\u2014\u2013\-_—–]+/g, " ")
+    .replace(/\s*[:;：；]\s*/g, ", ")
+    .replace(/\.{2,}/g, ".")
+    .replace(/\s*([,।\.!?])\s*([,।\.!?])+/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male", customRate = null) {
+  if (!text || !text.trim()) {
+    return createSilentBuffer(audioCtx, 3);
+  }
+
+  const normalizedVoice = normalizeVoiceGender(voice);
+  // Compensate TTS speaking rate for natural playbackRate shift (zero robotic artifacts!)
+  const voiceProfileMap = {
+    male: { apiVoice: "male", playbackRate: 1.0, rate: "+14%" },
+    female: { apiVoice: "female", playbackRate: 1.0, rate: "+14%" },
+    baby_girl: { apiVoice: "female", playbackRate: 1.24, rate: "-10%" },
+    baby_boy: { apiVoice: "male", playbackRate: 1.26, rate: "-12%" },
+    cartoon_chipmunk: { apiVoice: "female", playbackRate: 1.38, rate: "-12%" },
+    cartoon_hero: { apiVoice: "male", playbackRate: 1.16, rate: "-4%" },
+    cartoon_dadi: { apiVoice: "female", playbackRate: 0.88, rate: "+16%" },
+    cartoon_dada: { apiVoice: "male", playbackRate: 0.86, rate: "+18%" },
+  };
+  const profile = voiceProfileMap[normalizedVoice] || voiceProfileMap.male;
+  const baseRate = customRate || (lang === "sa" ? "+0%" : profile.rate);
+
+  const cacheKey = `${lang}_${normalizedVoice}_${baseRate}_expr_${text.trim()}`;
+  if (ttsAudioMemoryCache.has(cacheKey)) {
+    return ttsAudioMemoryCache.get(cacheKey);
+  }
+
+  // Split into individual sentences & apply dialogue/emotion tone per sentence
+  const rawSentences = customRate ? [text.trim()] : splitExpressiveSentences(text);
+  const validSentences = rawSentences.length > 0 ? rawSentences : [text.trim()];
+
+  const sentenceBuffers = await Promise.all(
+    validSentences.map(async (sent) => {
+      const cleanSent = cleanTextForSpeechEngine(sent);
+      if (!cleanSent) return null;
+
+      const emotion = customRate
+        ? { mood: "neutral", rateDelta: 0, pitchMul: 1.0, pauseSec: 0.18 }
+        : detectSentenceEmotion(sent);
+
+      const sentRate = customRate
+        ? baseRate
+        : adjustRatePercent(baseRate, emotion.rateDelta);
+      const sentPlaybackRate = profile.playbackRate * emotion.pitchMul;
+
+      const buf = await fetchSingleUtteranceBuffer(
+        audioCtx,
+        cleanSent,
+        lang,
+        profile.apiVoice,
+        sentRate,
+        sentPlaybackRate
+      );
+      return buf ? { buf: trimAudioSilence(audioCtx, buf), pauseSec: emotion.pauseSec } : null;
+    })
+  );
+
+  const readyParts = sentenceBuffers.filter(Boolean);
+  if (readyParts.length === 1) {
+    ttsAudioMemoryCache.set(cacheKey, readyParts[0].buf);
+    return readyParts[0].buf;
+  }
+  if (readyParts.length > 1) {
+    const avgPause =
+      readyParts.slice(0, -1).reduce((sum, p) => sum + p.pauseSec, 0) /
+      Math.max(1, readyParts.length - 1);
+    const merged = concatenateAudioBuffers(
+      audioCtx,
+      readyParts.map((p) => p.buf),
+      avgPause
+    );
+    if (merged) {
+      ttsAudioMemoryCache.set(cacheKey, merged);
+      return merged;
     }
   }
 
