@@ -185,7 +185,7 @@ export function stripExpressionTags(rawText) {
 }
 
 /**
- * Parse a user-provided expression / delivery prompt (Gujarati, Hindi, or English)
+ * Parse a user-provided expression / delivery prompt (English, Gujarati, or Hindi)
  * into concrete prosody controls (rateDelta, pitchMul, gainMul, pauseSec).
  */
 function parseExpressionPrompt(promptStr) {
@@ -200,65 +200,75 @@ function parseExpressionPrompt(promptStr) {
   let pauseSec = 0.20;
 
   // Emotion / Acting style
-  if (/(ગુસ્સ|ક્રોધ|ચીસ|ધમકી|ભડકી|કડક|गुस्स|क्रोध|चिल्ल|angry|furious|shout|rage|strict|scold)/.test(raw)) {
+  if (/(angry|furious|shout|yell|rage|strict|scold|stern|fierce|aggressive|commanding|ગુસ્સ|ક્રોધ|ચીસ|ધમકી|કડક)/.test(raw)) {
     rateDelta += 10;
     pitchMul *= 0.94;
-    gainMul *= 1.15;
+    gainMul *= 1.16;
     pauseSec = 0.16;
-  } else if (/(દુઃખ|દુખ|રડ|આંસુ|ઉદાસ|નિરાશ|માફ|દયા|કરગરી|ગમગીન|दुख|दुःख|रो|आंसू|उदास|sad|cry|tears|emotional|sorrow|hurt|sorry)/.test(raw)) {
+  } else if (/(sad|cry|crying|tears|emotional|sorrow|hurt|sorry|grief|melancholy|broken|begging|pleading|દુઃખ|દુખ|રડ|આંસુ|ઉદાસ|માફ)/.test(raw)) {
     rateDelta -= 18;
     pitchMul *= 0.92;
     gainMul *= 0.90;
     pauseSec = 0.34;
-  } else if (/(રહસ્ય|ફૂસફૂસ|ચુપચાપ|ડર|ભય|ભયાનક|સસ્પેન્સ|रहस्य|फुसफुस|चुपचाप|डर|भय|whisper|mystery|scary|fear|suspense|dark|spooky)/.test(raw)) {
+  } else if (/(whisper|mystery|mysterious|scary|fear|afraid|suspense|dark|spooky|tense|secret|creepy|eerie|રહસ્ય|ફૂસફૂસ|ચુપચાપ|ડર)/.test(raw)) {
     rateDelta -= 16;
     pitchMul *= 0.90;
-    gainMul *= 0.85;
+    gainMul *= 0.84;
     pauseSec = 0.32;
-  } else if (/(ખુશ|હસ|આનંદ|ઉત્સાહ|મજા|જોશ|વાહ|खुश|हंस|आनंद|उत्साह|मज़ा|जोश|happy|excited|laugh|joy|energetic|cheerful|fun)/.test(raw)) {
+  } else if (/(happy|excited|laugh|joy|joyful|energetic|cheerful|fun|enthusiastic|thrilled|delighted|ખુશ|હસ|આનંદ|ઉત્સાહ|મજા|જોશ)/.test(raw)) {
     rateDelta += 10;
     pitchMul *= 1.07;
     gainMul *= 1.08;
     pauseSec = 0.16;
-  } else if (/(પ્રશ્ન|સવાલ|આશ્ચર્ય|નવાઈ|ચોંકી|सवाल|आश्चर्य|question|curious|surprised|shocked|confused)/.test(raw)) {
+  } else if (/(question|curious|surprised|shocked|confused|wonder|amazed|astonished|પ્રશ્ન|સવાલ|આશ્ચર્ય|ચોંકી)/.test(raw)) {
     rateDelta += 4;
     pitchMul *= 1.06;
     pauseSec = 0.24;
-  } else if (/(ગંભીર|ભારે|રાજા|અધિકાર|ગૌરવ|गंभीर|भारी|राजा|serious|deep|heavy|royal|king|command|authoritative)/.test(raw)) {
+  } else if (/(serious|deep|heavy|royal|king|authoritative|wise|dramatic|epic|solemn|grand|ગંભીર|ભારે|રાજા|ગૌરવ)/.test(raw)) {
     rateDelta -= 10;
     pitchMul *= 0.87;
     gainMul *= 1.08;
     pauseSec = 0.26;
-  } else if (/(શાંત|પ્રેમ|મીઠા|હળવે|દયાળુ|शांत|प्यार|मीठा|calm|peaceful|gentle|loving|sweet|warm)/.test(raw)) {
+  } else if (/(calm|peaceful|gentle|loving|sweet|warm|soothing|kind|tender|softhearted|શાંત|પ્રેમ|મીઠા|હળવે)/.test(raw)) {
     rateDelta -= 8;
     pitchMul *= 1.02;
     pauseSec = 0.26;
-  } else if (/(બાળક|નાના|ક્યૂટ|મસ્તી|તોફાની|बच्चे|क्यूट|cute|child|baby|playful|cartoon)/.test(raw)) {
+  } else if (/(cute|child|childish|baby|kid|playful|cartoon|innocent|naughty|બાળક|નાના|ક્યૂટ|મસ્તી)/.test(raw)) {
     rateDelta += 4;
     pitchMul *= 1.12;
     pauseSec = 0.16;
   }
 
   // Explicit speed modifiers (can combine with any emotion)
-  if (/(ઝડપ|ફટાફટ|જલ્દી|તેજ|तेज़|जल्दी|fast|quick|rapid)/.test(raw)) {
-    rateDelta += 16;
-  } else if (/(બહુ ધીમ|એકદમ ધીમ|ખૂબ ધીમ|very slow)/.test(raw)) {
-    rateDelta -= 20;
-  } else if (/(ધીમ|આરામ|धीरे|slow|relaxed)/.test(raw)) {
+  if (/(very fast|super fast|extremely fast|rapidly|quickly|hurried|ઝડપ|ફટાફટ|તેજ)/.test(raw)) {
+    rateDelta += 22;
+  } else if (/(fast|quick|brisk|energetic pace|upbeat)/.test(raw)) {
+    rateDelta += 14;
+  } else if (/(very slow|extremely slow|super slow|drag|બહુ ધીમ|એકદમ ધીમ)/.test(raw)) {
+    rateDelta -= 22;
+  } else if (/(slow|slowly|relaxed|steady|measured|ધીમ|આરામ)/.test(raw)) {
     rateDelta -= 12;
   }
 
-  // Explicit volume / pitch modifiers
-  if (/(જોરથી|મોટા અવાજ|મોટેથી|ज़ोर से|loud)/.test(raw)) {
-    gainMul *= 1.15;
-  } else if (/(ધીમા અવાજ|ધીમેથી બોલ|softly|quiet)/.test(raw)) {
-    gainMul *= 0.85;
+  // Explicit volume / emphasis modifiers
+  if (/(very loud|scream|roar|emphasize|emphasis|stress|punch|bold|જોરથી|મોટા અવાજ)/.test(raw)) {
+    gainMul *= 1.18;
+  } else if (/(loud|loudly|strong|firm)/.test(raw)) {
+    gainMul *= 1.12;
+  } else if (/(soft|softly|quiet|quietly|low voice|gentle voice|હળવેથી|ધીમા અવાજ)/.test(raw)) {
+    gainMul *= 0.84;
   }
 
-  if (/(ઊંચા અવાજ|પાતળા|high pitch|thin|squeaky)/.test(raw)) {
-    pitchMul *= 1.08;
-  } else if (/(નીચા અવાજ|ઘેરા|low pitch|bass)/.test(raw)) {
-    pitchMul *= 0.90;
+  // Explicit pitch modifiers
+  if (/(high pitch|high voice|thin|squeaky|sharp|ઊંચા અવાજ)/.test(raw)) {
+    pitchMul *= 1.09;
+  } else if (/(low pitch|bass|deep voice|gruff|નીચા અવાજ|ઘેરા)/.test(raw)) {
+    pitchMul *= 0.89;
+  }
+
+  // Pause modifiers
+  if (/(long pause|big pause|dramatic pause|pause)/.test(raw)) {
+    pauseSec = Math.max(pauseSec, 0.36);
   }
 
   return {
@@ -270,41 +280,111 @@ function parseExpressionPrompt(promptStr) {
 }
 
 /**
- * Split scene text by inline [expression prompt] tags if present,
- * otherwise keep the entire scene as one block using the scene-level expressionPrompt.
+ * Parse a detailed English scene prompt that may contain:
+ * 1) Overall scene direction (e.g. "Speak calmly and deeply like a wise narrator.")
+ * 2) Word/phrase-specific cues in quotes (e.g. `Say "તમે કોણ છો?" angrily and loudly. Speak "માફ કરો" softly and slowly.`)
+ * 3) Optional inline [prompt] tags inside the dialogue itself.
+ * Splits the dialogue text into ordered segments with their exact prompt!
  */
-function splitPromptTaggedSegments(rawText, defaultPrompt = "") {
-  const normalized = String(rawText || "").replace(/\r\n/g, "\n").trim();
-  if (!normalized) return [];
+function buildPromptSegments(rawText, scenePrompt = "") {
+  const cleanDialogue = stripExpressionTags(rawText);
+  const fullPrompt = String(scenePrompt || "").trim();
+  if (!cleanDialogue) return [];
 
-  const tagRegex = /\[([^\[\]\n]{1,120})\]/g;
-  if (!tagRegex.test(normalized)) {
-    return [{ prompt: String(defaultPrompt || "").trim(), text: normalized }];
-  }
-
-  tagRegex.lastIndex = 0;
-  const segments = [];
-  let lastIndex = 0;
-  let currentPrompt = String(defaultPrompt || "").trim();
-  let match;
-
-  while ((match = tagRegex.exec(normalized)) !== null) {
-    const chunk = normalized.slice(lastIndex, match.index).trim();
-    if (chunk) {
-      segments.push({ prompt: currentPrompt, text: chunk });
+  // If user also used inline [prompt] tags in dialogue, respect those first
+  const inlineTagRegex = /\[([^\[\]\n]{1,120})\]/g;
+  if (inlineTagRegex.test(String(rawText || ""))) {
+    const normalized = String(rawText || "").replace(/\r\n/g, "\n").trim();
+    inlineTagRegex.lastIndex = 0;
+    const segments = [];
+    let lastIndex = 0;
+    let currentPrompt = fullPrompt;
+    let match;
+    while ((match = inlineTagRegex.exec(normalized)) !== null) {
+      const chunk = normalized.slice(lastIndex, match.index).trim();
+      if (chunk) segments.push({ prompt: currentPrompt, text: chunk });
+      currentPrompt = match[1].trim() || fullPrompt;
+      lastIndex = match.index + match[0].length;
     }
-    currentPrompt = match[1].trim() || String(defaultPrompt || "").trim();
-    lastIndex = match.index + match[0].length;
+    const tail = normalized.slice(lastIndex).trim();
+    if (tail) segments.push({ prompt: currentPrompt, text: tail });
+    if (segments.length > 0) return segments;
   }
 
-  const tail = normalized.slice(lastIndex).trim();
-  if (tail) {
-    segments.push({ prompt: currentPrompt, text: tail });
+  if (!fullPrompt) {
+    return [{ prompt: "", text: cleanDialogue }];
   }
 
-  return segments.length > 0
-    ? segments
-    : [{ prompt: String(defaultPrompt || "").trim(), text: stripExpressionTags(normalized) }];
+  // Split detailed English prompt into clauses/sentences to separate overall style vs quoted phrase rules
+  const promptClauses = fullPrompt
+    .split(/(?<=[.!?\n;])\s+|\n+/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  const phraseRules = [];
+  const generalClauses = [];
+
+  for (const clause of promptClauses) {
+    const quotedMatch = clause.match(/["“”'‘’]([^"“”'‘’]{1,120})["“”'‘’]/);
+    if (quotedMatch && quotedMatch[1].trim()) {
+      phraseRules.push({
+        phrase: quotedMatch[1].trim(),
+        prompt: clause,
+      });
+    } else {
+      generalClauses.push(clause);
+    }
+  }
+
+  const basePrompt = generalClauses.join(" ").trim() || fullPrompt;
+
+  if (phraseRules.length === 0) {
+    return [{ prompt: basePrompt, text: cleanDialogue }];
+  }
+
+  // Find every targeted phrase occurrence inside cleanDialogue and split cleanly around them
+  const matches = [];
+  const lowerDialogue = cleanDialogue.toLowerCase();
+
+  for (const rule of phraseRules) {
+    const needle = rule.phrase.toLowerCase();
+    let searchFrom = 0;
+    while (searchFrom < lowerDialogue.length) {
+      const idx = lowerDialogue.indexOf(needle, searchFrom);
+      if (idx === -1) break;
+      const end = idx + rule.phrase.length;
+      const overlaps = matches.some((m) => !(end <= m.start || idx >= m.end));
+      if (!overlaps) {
+        matches.push({ start: idx, end, prompt: rule.prompt });
+      }
+      searchFrom = end;
+    }
+  }
+
+  if (matches.length === 0) {
+    return [{ prompt: basePrompt, text: cleanDialogue }];
+  }
+
+  matches.sort((a, b) => a.start - b.start);
+
+  const segments = [];
+  let cursor = 0;
+  for (const m of matches) {
+    if (m.start > cursor) {
+      const before = cleanDialogue.slice(cursor, m.start).trim();
+      if (before) segments.push({ prompt: basePrompt, text: before });
+    }
+    const target = cleanDialogue.slice(m.start, m.end).trim();
+    if (target) segments.push({ prompt: `${basePrompt}. ${m.prompt}`, text: target });
+    cursor = m.end;
+  }
+
+  if (cursor < cleanDialogue.length) {
+    const after = cleanDialogue.slice(cursor).trim();
+    if (after) segments.push({ prompt: basePrompt, text: after });
+  }
+
+  return segments.length > 0 ? segments : [{ prompt: basePrompt, text: cleanDialogue }];
 }
 
 function adjustRatePercent(baseRateStr, deltaPct) {
@@ -440,10 +520,10 @@ export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male
     return ttsAudioMemoryCache.get(cacheKey);
   }
 
-  // Split by inline [expression prompt] tags if present, otherwise use scene-level expressionPrompt
+  // Split by detailed English prompt (word/phrase rules) or inline [prompt] tags
   const segments = customRate
     ? [{ prompt: "", text: stripExpressionTags(text) }]
-    : splitPromptTaggedSegments(text, promptKey);
+    : buildPromptSegments(text, promptKey);
   const validSegments = segments.filter((seg) => cleanTextForSpeechEngine(seg.text).length > 0);
 
   const segBuffers = await Promise.all(

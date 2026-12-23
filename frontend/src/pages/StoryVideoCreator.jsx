@@ -1691,19 +1691,22 @@ export default function StoryVideoCreator() {
 
                 {/* Script Box */}
                 <div className="scene-script-box">
-                  <input
-                    type="text"
-                    className="scene-expression-input"
-                    value={scene.expressionPrompt || ""}
-                    onChange={(e) => updateSceneExpressionPrompt(scene.id, e.target.value)}
-                    placeholder="🎭 બોલવાની રીત / Expression (દા.ત. ગુસ્સાથી જોરથી, ધીમે અને દુઃખી, ખુશ થઈને... અથવા લખાણમાં [પ્રોમ્પ્ટ] વાપરો)"
-                  />
-
+                  <label className="scene-field-label">💬 સંવાદ / લખાણ (Dialogue)</label>
                   <textarea
                     className="scene-textarea"
                     value={scene.text}
                     onChange={(e) => updateSceneText(scene.id, e.target.value)}
                     placeholder="આ સીન માટે વાર્તા / સંવાદ / લખાણ અહીં દાખલ કરો..."
+                  />
+
+                  <label className="scene-field-label" style={{ marginTop: "4px" }}>
+                    🎭 બોલવાની રીત / Detailed Voice Prompt (English)
+                  </label>
+                  <textarea
+                    className="scene-expression-textarea"
+                    value={scene.expressionPrompt || ""}
+                    onChange={(e) => updateSceneExpressionPrompt(scene.id, e.target.value)}
+                    placeholder={'Example: Speak calmly and deeply. Say "તમે કોણ છો?" angrily and loudly. Speak "માફ કરી દો" slowly and sadly.'}
                   />
 
                   <div className="scene-audio-preview-row">
