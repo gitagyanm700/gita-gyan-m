@@ -173,251 +173,49 @@ async function resampleAudioBufferNatural(audioCtx, buffer, playbackRate = 1.0) 
   }
 }
 
-/**
- * Strip inline [expression prompt] tags from dialogue so subtitles show only clean spoken text
- */
-export function stripExpressionTags(rawText) {
-  if (!rawText || typeof rawText !== "string") return "";
-  return rawText
-    .replace(/\[[^\[\]\n]{1,120}\]\s*/g, "")
-    .replace(/[ \t]{2,}/g, " ")
-    .trim();
-}
-
-/**
- * Parse a user-provided expression / delivery prompt (English, Gujarati, or Hindi)
- * into concrete prosody controls (rateDelta, pitchMul, gainMul, pauseSec).
- */
-function parseExpressionPrompt(promptStr) {
-  const raw = String(promptStr || "").trim().toLowerCase();
-  if (!raw) {
-    return { rateDelta: 0, pitchMul: 1.0, gainMul: 1.0, pauseSec: 0.20 };
+export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male", customRate = null) {
+  if (!text || !text.trim()) {
+    return createSilentBuffer(audioCtx, 3);
   }
 
-  let rateDelta = 0;
-  let pitchMul = 1.0;
-  let gainMul = 1.0;
-  let pauseSec = 0.20;
-
-  // Emotion / Acting style
-  if (/(angry|furious|shout|yell|rage|strict|scold|stern|fierce|aggressive|commanding|ગુસ્સ|ક્રોધ|ચીસ|ધમકી|કડક)/.test(raw)) {
-    rateDelta += 10;
-    pitchMul *= 0.94;
-    gainMul *= 1.16;
-    pauseSec = 0.16;
-  } else if (/(sad|cry|crying|tears|emotional|sorrow|hurt|sorry|grief|melancholy|broken|begging|pleading|દુઃખ|દુખ|રડ|આંસુ|ઉદાસ|માફ)/.test(raw)) {
-    rateDelta -= 18;
-    pitchMul *= 0.92;
-    gainMul *= 0.90;
-    pauseSec = 0.34;
-  } else if (/(whisper|mystery|mysterious|scary|fear|afraid|suspense|dark|spooky|tense|secret|creepy|eerie|રહસ્ય|ફૂસફૂસ|ચુપચાપ|ડર)/.test(raw)) {
-    rateDelta -= 16;
-    pitchMul *= 0.90;
-    gainMul *= 0.84;
-    pauseSec = 0.32;
-  } else if (/(happy|excited|laugh|joy|joyful|energetic|cheerful|fun|enthusiastic|thrilled|delighted|ખુશ|હસ|આનંદ|ઉત્સાહ|મજા|જોશ)/.test(raw)) {
-    rateDelta += 10;
-    pitchMul *= 1.07;
-    gainMul *= 1.08;
-    pauseSec = 0.16;
-  } else if (/(question|curious|surprised|shocked|confused|wonder|amazed|astonished|પ્રશ્ન|સવાલ|આશ્ચર્ય|ચોંકી)/.test(raw)) {
-    rateDelta += 4;
-    pitchMul *= 1.06;
-    pauseSec = 0.24;
-  } else if (/(serious|deep|heavy|royal|king|authoritative|wise|dramatic|epic|solemn|grand|ગંભીર|ભારે|રાજા|ગૌરવ)/.test(raw)) {
-    rateDelta -= 10;
-    pitchMul *= 0.87;
-    gainMul *= 1.08;
-    pauseSec = 0.26;
-  } else if (/(calm|peaceful|gentle|loving|sweet|warm|soothing|kind|tender|softhearted|શાંત|પ્રેમ|મીઠા|હળવે)/.test(raw)) {
-    rateDelta -= 8;
-    pitchMul *= 1.02;
-    pauseSec = 0.26;
-  } else if (/(cute|child|childish|baby|kid|playful|cartoon|innocent|naughty|બાળક|નાના|ક્યૂટ|મસ્તી)/.test(raw)) {
-    rateDelta += 4;
-    pitchMul *= 1.12;
-    pauseSec = 0.16;
-  }
-
-  // Explicit speed modifiers (can combine with any emotion)
-  if (/(very fast|super fast|extremely fast|rapidly|quickly|hurried|ઝડપ|ફટાફટ|તેજ)/.test(raw)) {
-    rateDelta += 22;
-  } else if (/(fast|quick|brisk|energetic pace|upbeat)/.test(raw)) {
-    rateDelta += 14;
-  } else if (/(very slow|extremely slow|super slow|drag|બહુ ધીમ|એકદમ ધીમ)/.test(raw)) {
-    rateDelta -= 22;
-  } else if (/(slow|slowly|relaxed|steady|measured|ધીમ|આરામ)/.test(raw)) {
-    rateDelta -= 12;
-  }
-
-  // Explicit volume / emphasis modifiers
-  if (/(very loud|scream|roar|emphasize|emphasis|stress|punch|bold|જોરથી|મોટા અવાજ)/.test(raw)) {
-    gainMul *= 1.18;
-  } else if (/(loud|loudly|strong|firm)/.test(raw)) {
-    gainMul *= 1.12;
-  } else if (/(soft|softly|quiet|quietly|low voice|gentle voice|હળવેથી|ધીમા અવાજ)/.test(raw)) {
-    gainMul *= 0.84;
-  }
-
-  // Explicit pitch modifiers
-  if (/(high pitch|high voice|thin|squeaky|sharp|ઊંચા અવાજ)/.test(raw)) {
-    pitchMul *= 1.09;
-  } else if (/(low pitch|bass|deep voice|gruff|નીચા અવાજ|ઘેરા)/.test(raw)) {
-    pitchMul *= 0.89;
-  }
-
-  // Pause modifiers
-  if (/(long pause|big pause|dramatic pause|pause)/.test(raw)) {
-    pauseSec = Math.max(pauseSec, 0.36);
-  }
-
-  return {
-    rateDelta: Math.max(-32, Math.min(35, rateDelta)),
-    pitchMul: Math.max(0.78, Math.min(1.26, pitchMul)),
-    gainMul: Math.max(0.65, Math.min(1.3, gainMul)),
-    pauseSec,
+  const normalizedVoice = normalizeVoiceGender(voice);
+  // Compensate TTS speaking rate for natural playbackRate shift (zero robotic artifacts!)
+  const voiceProfileMap = {
+    male: { apiVoice: "male", playbackRate: 1.0, rate: "+14%" },
+    female: { apiVoice: "female", playbackRate: 1.0, rate: "+14%" },
+    baby_girl: { apiVoice: "female", playbackRate: 1.24, rate: "-10%" },
+    baby_boy: { apiVoice: "male", playbackRate: 1.26, rate: "-12%" },
+    cartoon_chipmunk: { apiVoice: "female", playbackRate: 1.38, rate: "-12%" },
+    cartoon_hero: { apiVoice: "male", playbackRate: 1.16, rate: "-4%" },
+    cartoon_dadi: { apiVoice: "female", playbackRate: 0.88, rate: "+16%" },
+    cartoon_dada: { apiVoice: "male", playbackRate: 0.86, rate: "+18%" },
   };
-}
+  const profile = voiceProfileMap[normalizedVoice] || voiceProfileMap.male;
+  const effectiveRate = customRate || (lang === "sa" ? "+0%" : profile.rate);
 
-/**
- * Parse a detailed English scene prompt that may contain:
- * 1) Overall scene direction (e.g. "Speak calmly and deeply like a wise narrator.")
- * 2) Word/phrase-specific cues in quotes (e.g. `Say "તમે કોણ છો?" angrily and loudly. Speak "માફ કરો" softly and slowly.`)
- * 3) Optional inline [prompt] tags inside the dialogue itself.
- * Splits the dialogue text into ordered segments with their exact prompt!
- */
-function buildPromptSegments(rawText, scenePrompt = "") {
-  const cleanDialogue = stripExpressionTags(rawText);
-  const fullPrompt = String(scenePrompt || "").trim();
-  if (!cleanDialogue) return [];
+  // Pre-clean text: remove quotes, brackets, newlines, and awkward dashes that cause unnatural pauses between words/sentences
+  const cleanSpeechText = text
+    .replace(/\r?\n+/g, " ")
+    .replace(/["'“”‘’«»`]/g, "")
+    .replace(/[\(\)\[\]\{\}]/g, " ")
+    .replace(/[\u2014\u2013\-_—–]+/g, " ")
+    .replace(/\s*[:;：；]\s*/g, ", ")
+    .replace(/\.{2,}/g, ".")
+    .replace(/\s*([,।\.!?])\s*([,।\.!?])+/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
 
-  // If user also used inline [prompt] tags in dialogue, respect those first
-  const inlineTagRegex = /\[([^\[\]\n]{1,120})\]/g;
-  if (inlineTagRegex.test(String(rawText || ""))) {
-    const normalized = String(rawText || "").replace(/\r\n/g, "\n").trim();
-    inlineTagRegex.lastIndex = 0;
-    const segments = [];
-    let lastIndex = 0;
-    let currentPrompt = fullPrompt;
-    let match;
-    while ((match = inlineTagRegex.exec(normalized)) !== null) {
-      const chunk = normalized.slice(lastIndex, match.index).trim();
-      if (chunk) segments.push({ prompt: currentPrompt, text: chunk });
-      currentPrompt = match[1].trim() || fullPrompt;
-      lastIndex = match.index + match[0].length;
-    }
-    const tail = normalized.slice(lastIndex).trim();
-    if (tail) segments.push({ prompt: currentPrompt, text: tail });
-    if (segments.length > 0) return segments;
+  const cacheKey = `${lang}_${normalizedVoice}_${effectiveRate}_${cleanSpeechText}`;
+  if (ttsAudioMemoryCache.has(cacheKey)) {
+    return ttsAudioMemoryCache.get(cacheKey);
   }
 
-  if (!fullPrompt) {
-    return [{ prompt: "", text: cleanDialogue }];
-  }
-
-  // Split detailed English prompt into clauses/sentences to separate overall style vs quoted phrase rules
-  const promptClauses = fullPrompt
-    .split(/(?<=[.!?\n;])\s+|\n+/)
-    .map((c) => c.trim())
-    .filter(Boolean);
-
-  const phraseRules = [];
-  const generalClauses = [];
-
-  for (const clause of promptClauses) {
-    const quotedMatch = clause.match(/["“”'‘’]([^"“”'‘’]{1,120})["“”'‘’]/);
-    if (quotedMatch && quotedMatch[1].trim()) {
-      phraseRules.push({
-        phrase: quotedMatch[1].trim(),
-        prompt: clause,
-      });
-    } else {
-      generalClauses.push(clause);
-    }
-  }
-
-  const basePrompt = generalClauses.join(" ").trim() || fullPrompt;
-
-  if (phraseRules.length === 0) {
-    return [{ prompt: basePrompt, text: cleanDialogue }];
-  }
-
-  // Find every targeted phrase occurrence inside cleanDialogue and split cleanly around them
-  const matches = [];
-  const lowerDialogue = cleanDialogue.toLowerCase();
-
-  for (const rule of phraseRules) {
-    const needle = rule.phrase.toLowerCase();
-    let searchFrom = 0;
-    while (searchFrom < lowerDialogue.length) {
-      const idx = lowerDialogue.indexOf(needle, searchFrom);
-      if (idx === -1) break;
-      const end = idx + rule.phrase.length;
-      const overlaps = matches.some((m) => !(end <= m.start || idx >= m.end));
-      if (!overlaps) {
-        matches.push({ start: idx, end, prompt: rule.prompt });
-      }
-      searchFrom = end;
-    }
-  }
-
-  if (matches.length === 0) {
-    return [{ prompt: basePrompt, text: cleanDialogue }];
-  }
-
-  matches.sort((a, b) => a.start - b.start);
-
-  const segments = [];
-  let cursor = 0;
-  for (const m of matches) {
-    if (m.start > cursor) {
-      const before = cleanDialogue.slice(cursor, m.start).trim();
-      if (before) segments.push({ prompt: basePrompt, text: before });
-    }
-    const target = cleanDialogue.slice(m.start, m.end).trim();
-    if (target) segments.push({ prompt: `${basePrompt}. ${m.prompt}`, text: target });
-    cursor = m.end;
-  }
-
-  if (cursor < cleanDialogue.length) {
-    const after = cleanDialogue.slice(cursor).trim();
-    if (after) segments.push({ prompt: basePrompt, text: after });
-  }
-
-  return segments.length > 0 ? segments : [{ prompt: basePrompt, text: cleanDialogue }];
-}
-
-function adjustRatePercent(baseRateStr, deltaPct) {
-  const m = String(baseRateStr || "+0%").match(/^([+-]?\d+)%$/);
-  const baseVal = m ? parseInt(m[1], 10) : 0;
-  const clamped = Math.max(-35, Math.min(40, baseVal + deltaPct));
-  return clamped >= 0 ? `+${clamped}%` : `${clamped}%`;
-}
-
-function applyGainToAudioBuffer(audioCtx, buffer, gainMul = 1.0) {
-  if (!buffer || Math.abs(gainMul - 1.0) < 0.03) return buffer;
-  try {
-    const out = audioCtx.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
-    for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
-      const src = buffer.getChannelData(ch);
-      const dst = out.getChannelData(ch);
-      for (let i = 0; i < src.length; i++) {
-        const v = src[i] * gainMul;
-        dst[i] = v > 0.98 ? 0.98 : v < -0.98 ? -0.98 : v;
-      }
-    }
-    return out;
-  } catch (e) {
-    return buffer;
-  }
-}
-
-async function fetchSingleUtteranceBuffer(audioCtx, cleanSpeechText, lang, apiVoice, effectiveRate, playbackRate) {
   const isLocalHost =
     typeof window !== "undefined" &&
     (window.location.hostname === "localhost" ||
       window.location.hostname === "127.0.0.1");
 
+  // Determine priority order: if localhost and not marked dead, try 5000 first, else cloud directly
   const allEndpoints = isLocalHost
     ? [
         "http://localhost:5000",
@@ -447,7 +245,7 @@ async function fetchSingleUtteranceBuffer(audioCtx, cleanSpeechText, lang, apiVo
           body: JSON.stringify({
             text: cleanSpeechText,
             lang: lang || "gu",
-            voice: apiVoice,
+            voice: profile.apiVoice,
             rate: effectiveRate,
           }),
           signal: ctrl.signal,
@@ -460,9 +258,10 @@ async function fetchSingleUtteranceBuffer(audioCtx, cleanSpeechText, lang, apiVo
           if (arrayBuffer && arrayBuffer.byteLength > 200) {
             const rawBuffer = await audioCtx.decodeAudioData(arrayBuffer);
             const finalBuffer =
-              Math.abs(playbackRate - 1.0) >= 0.02
-                ? await resampleAudioBufferNatural(audioCtx, rawBuffer, playbackRate)
+              Math.abs(profile.playbackRate - 1.0) >= 0.02
+                ? await resampleAudioBufferNatural(audioCtx, rawBuffer, profile.playbackRate)
                 : rawBuffer;
+            ttsAudioMemoryCache.set(cacheKey, finalBuffer);
             return finalBuffer;
           }
         }
@@ -478,110 +277,11 @@ async function fetchSingleUtteranceBuffer(audioCtx, cleanSpeechText, lang, apiVo
       }
     }
   }
-  return null;
-}
-
-function cleanTextForSpeechEngine(rawStr) {
-  return String(rawStr || "")
-    .replace(/\r?\n+/g, " ")
-    .replace(/["'“”‘’«»`]/g, "")
-    .replace(/[\(\)\[\]\{\}]/g, " ")
-    .replace(/[\u2014\u2013\-_—–]+/g, " ")
-    .replace(/\s*[:;：；]\s*/g, ", ")
-    .replace(/\.{2,}/g, ".")
-    .replace(/\s*([,।\.!?])\s*([,।\.!?])+/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-export async function fetchSceneAudio(audioCtx, text, lang = "gu", voice = "male", customRate = null, expressionPrompt = "") {
-  if (!text || !text.trim()) {
-    return createSilentBuffer(audioCtx, 3);
-  }
-
-  const normalizedVoice = normalizeVoiceGender(voice);
-  // Compensate TTS speaking rate for natural playbackRate shift (zero robotic artifacts!)
-  const voiceProfileMap = {
-    male: { apiVoice: "male", playbackRate: 1.0, rate: "+14%" },
-    female: { apiVoice: "female", playbackRate: 1.0, rate: "+14%" },
-    baby_girl: { apiVoice: "female", playbackRate: 1.24, rate: "-10%" },
-    baby_boy: { apiVoice: "male", playbackRate: 1.26, rate: "-12%" },
-    cartoon_chipmunk: { apiVoice: "female", playbackRate: 1.38, rate: "-12%" },
-    cartoon_hero: { apiVoice: "male", playbackRate: 1.16, rate: "-4%" },
-    cartoon_dadi: { apiVoice: "female", playbackRate: 0.88, rate: "+16%" },
-    cartoon_dada: { apiVoice: "male", playbackRate: 0.86, rate: "+18%" },
-  };
-  const profile = voiceProfileMap[normalizedVoice] || voiceProfileMap.male;
-  const baseRate = customRate || (lang === "sa" ? "+0%" : profile.rate);
-  const promptKey = String(expressionPrompt || "").trim();
-
-  const cacheKey = `${lang}_${normalizedVoice}_${baseRate}_p_${promptKey}_${text.trim()}`;
-  if (ttsAudioMemoryCache.has(cacheKey)) {
-    return ttsAudioMemoryCache.get(cacheKey);
-  }
-
-  // Split by detailed English prompt (word/phrase rules) or inline [prompt] tags
-  const segments = customRate
-    ? [{ prompt: "", text: stripExpressionTags(text) }]
-    : buildPromptSegments(text, promptKey);
-  const validSegments = segments.filter((seg) => cleanTextForSpeechEngine(seg.text).length > 0);
-
-  const segBuffers = await Promise.all(
-    validSegments.map(async (seg) => {
-      const cleanSeg = cleanTextForSpeechEngine(seg.text);
-      if (!cleanSeg) return null;
-
-      const expr = customRate
-        ? { rateDelta: 0, pitchMul: 1.0, gainMul: 1.0, pauseSec: 0.20 }
-        : parseExpressionPrompt(seg.prompt);
-
-      const segRate = customRate
-        ? baseRate
-        : adjustRatePercent(baseRate, expr.rateDelta);
-      const segPlaybackRate = profile.playbackRate * expr.pitchMul;
-
-      const buf = await fetchSingleUtteranceBuffer(
-        audioCtx,
-        cleanSeg,
-        lang,
-        profile.apiVoice,
-        segRate,
-        segPlaybackRate
-      );
-      if (!buf) return null;
-      const gained = applyGainToAudioBuffer(audioCtx, buf, expr.gainMul);
-      return { buf: trimAudioSilence(audioCtx, gained), pauseSec: expr.pauseSec };
-    })
-  );
-
-  const readyParts = segBuffers.filter(Boolean);
-  if (readyParts.length === 1) {
-    ttsAudioMemoryCache.set(cacheKey, readyParts[0].buf);
-    return readyParts[0].buf;
-  }
-  if (readyParts.length > 1) {
-    const avgPause =
-      readyParts.slice(0, -1).reduce((sum, p) => sum + p.pauseSec, 0) /
-      Math.max(1, readyParts.length - 1);
-    const merged = concatenateAudioBuffers(
-      audioCtx,
-      readyParts.map((p) => p.buf),
-      avgPause
-    );
-    if (merged) {
-      ttsAudioMemoryCache.set(cacheKey, merged);
-      return merged;
-    }
-  }
 
   console.warn("Could not fetch TTS audio from any backend, using silent fallback (not cached)");
   const wordCount = text.trim().split(/\s+/).length;
   const estDuration = Math.max(3, Math.round(wordCount / 2.5));
-  const silent = createSilentBuffer(audioCtx, estDuration);
-  try {
-    silent._isSilentFallback = true;
-  } catch (e) {}
-  return silent;
+  return createSilentBuffer(audioCtx, estDuration);
 }
 
 /**
@@ -1099,9 +799,7 @@ export async function createStoryVideoRenderer({
           audioCtx,
           sc.text,
           sc.lang || lang || "gu",
-          sc.voice || voice || "male",
-          null,
-          sc.expressionPrompt || ""
+          sc.voice || voice || "male"
         );
       } else if (!audioBuf) {
         audioBuf = createSilentBuffer(audioCtx, 3);
@@ -1144,7 +842,7 @@ export async function createStoryVideoRenderer({
     currentClock = endTime + SCENE_PAUSE;
 
     // Pre-calculate line wrapping once to eliminate 60fps text-measurement overhead!
-    const wrappedData = wrapStoryLines(ctx, stripExpressionTags(sc.text), cardW_measure - 50);
+    const wrappedData = wrapStoryLines(ctx, sc.text, cardW_measure - 50);
 
     loadedScenes.push({
       ...sc,
@@ -1317,7 +1015,7 @@ export async function createStoryVideoRenderer({
 
       // Setup typography (pre-computed wrapping to avoid real-time layout thrashing)
       ctx.font = `600 ${fontSize}px 'Noto Sans Gujarati', 'Noto Sans Devanagari', 'Mukta', sans-serif`;
-      const wrapped = activeScene.wrappedData || wrapStoryLines(ctx, stripExpressionTags(activeScene.text), cardW - 50);
+      const wrapped = activeScene.wrappedData || wrapStoryLines(ctx, activeScene.text, cardW - 50);
       const lines = wrapped.lines;
       const totalWords = wrapped.totalWords;
 
@@ -1746,7 +1444,7 @@ export async function exportStoryAudioWav({
 
     let buf = sc.audioBuffer;
     if (!buf && sc.text) {
-      buf = await fetchSceneAudio(audioCtx, sc.text, sc.lang || lang, sc.voice || voice, null, sc.expressionPrompt || "");
+      buf = await fetchSceneAudio(audioCtx, sc.text, sc.lang || lang, sc.voice || voice);
     }
     if (buf) {
       buffers.push(buf);

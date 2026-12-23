@@ -5,7 +5,6 @@ const sceneItemSchema = new mongoose.Schema(
     id: { type: String, required: true },
     sceneTitle: { type: String, default: "" },
     text: { type: String, default: "" },
-    expressionPrompt: { type: String, default: "" },
     imageSrc: { type: String, default: null }, // Permanent Cloudinary CDN URL or image URL
     audioDuration: { type: Number, default: 0 },
   },

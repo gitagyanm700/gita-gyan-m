@@ -60,7 +60,6 @@ const INITIAL_SCENES = [
     id: "sc_1",
     sceneTitle: "સીન ૧",
     text: "",
-    expressionPrompt: "",
     imageSrc: null,
     audioBuffer: null,
     audioDuration: 0,
@@ -69,7 +68,6 @@ const INITIAL_SCENES = [
     id: "sc_2",
     sceneTitle: "સીન ૨",
     text: "",
-    expressionPrompt: "",
     imageSrc: null,
     audioBuffer: null,
     audioDuration: 0,
@@ -126,7 +124,6 @@ export default function StoryVideoCreator() {
       videoStyle: String(vs || "spiritual"),
       scenes: (scs || []).map((s) => ({
         text: String(s.text || ""),
-        expressionPrompt: String(s.expressionPrompt || ""),
         imageSrc: String(s.imageSrc || ""),
         imageName: String(s.imageName || ""),
         hasBlob: Boolean(s.imageBlob),
@@ -850,12 +847,7 @@ export default function StoryVideoCreator() {
 
       let buf = scene.audioBuffer;
       if (!buf) {
-        buf = await fetchSceneAudio(ctx, scene.text, lang, voice, null, scene.expressionPrompt || "");
-        if (buf?._isSilentFallback) {
-          setPlayingSceneId(null);
-          alert("સર્વર પરથી ઓડિયો મળી શક્યો નથી. કૃપા કરીને થોડી વાર પછી ફરી પ્રયાસ કરો.");
-          return;
-        }
+        buf = await fetchSceneAudio(ctx, scene.text, lang, voice);
         // Cache in scene state
         setScenes((prev) =>
           prev.map((s) =>
@@ -992,7 +984,6 @@ export default function StoryVideoCreator() {
         id: newId,
         sceneTitle: `સીન ${prev.length + 1}`,
         text: "",
-        expressionPrompt: "",
         imageSrc: null,
         audioBuffer: null,
         audioDuration: 0,
@@ -1003,12 +994,6 @@ export default function StoryVideoCreator() {
   function updateSceneText(sceneId, text) {
     setScenes((prev) =>
       prev.map((s) => (s.id === sceneId ? { ...s, text, audioBuffer: null } : s))
-    );
-  }
-
-  function updateSceneExpressionPrompt(sceneId, expressionPrompt) {
-    setScenes((prev) =>
-      prev.map((s) => (s.id === sceneId ? { ...s, expressionPrompt, audioBuffer: null } : s))
     );
   }
 
@@ -1696,22 +1681,11 @@ export default function StoryVideoCreator() {
 
                 {/* Script Box */}
                 <div className="scene-script-box">
-                  <label className="scene-field-label">💬 સંવાદ / લખાણ (Dialogue)</label>
                   <textarea
                     className="scene-textarea"
                     value={scene.text}
                     onChange={(e) => updateSceneText(scene.id, e.target.value)}
                     placeholder="આ સીન માટે વાર્તા / સંવાદ / લખાણ અહીં દાખલ કરો..."
-                  />
-
-                  <label className="scene-field-label" style={{ marginTop: "4px" }}>
-                    🎭 બોલવાની રીત / Detailed Voice Prompt (English)
-                  </label>
-                  <textarea
-                    className="scene-expression-textarea"
-                    value={scene.expressionPrompt || ""}
-                    onChange={(e) => updateSceneExpressionPrompt(scene.id, e.target.value)}
-                    placeholder={'Example: Speak calmly and deeply. Say "તમે કોણ છો?" angrily and loudly. Speak "માફ કરી દો" slowly and sadly.'}
                   />
 
                   <div className="scene-audio-preview-row">

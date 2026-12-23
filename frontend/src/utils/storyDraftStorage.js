@@ -222,7 +222,6 @@ async function serializeScenes(scenes) {
         id: s.id,
         sceneTitle: s.sceneTitle,
         text: s.text || "",
-        expressionPrompt: s.expressionPrompt || "",
         imageBlob: blob,
         imageSrc: s.imageSrc && !s.imageSrc.startsWith("blob:") ? s.imageSrc : null,
       };
@@ -243,7 +242,6 @@ function deserializeScenes(scenes) {
       id: s.id || `sc_${Date.now()}_${idx}`,
       sceneTitle: s.sceneTitle || `સીન ${idx + 1}`,
       text: s.text || "",
-      expressionPrompt: s.expressionPrompt || "",
       imageBlob: s.imageBlob || null,
       imageSrc,
       audioBuffer: null,
@@ -409,7 +407,6 @@ export async function saveStoryProject({
           id: s.id,
           sceneTitle: s.sceneTitle || "",
           text: s.text || "",
-          expressionPrompt: s.expressionPrompt || "",
           imageSrc: imgSrc,
           audioDuration: s.audioDuration || 0,
         };
@@ -670,7 +667,6 @@ export async function getStoryProject(projectId) {
             id: s.id || `sc_${Date.now()}_${idx}`,
             sceneTitle: s.sceneTitle || `સીન ${idx + 1}`,
             text: s.text || "",
-            expressionPrompt: s.expressionPrompt || "",
             imageSrc: s.imageSrc || null,
             imageBlob: null,
             audioBuffer: null,

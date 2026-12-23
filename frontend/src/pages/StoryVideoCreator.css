@@ -481,40 +481,6 @@
   gap: 10px;
 }
 
-.scene-field-label {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #cbd5e1;
-  letter-spacing: 0.2px;
-}
-
-.scene-expression-textarea {
-  width: 100%;
-  min-height: 82px;
-  padding: 11px 14px;
-  border-radius: 12px;
-  background: rgba(4, 12, 34, 0.75);
-  border: 1px solid rgba(251, 191, 36, 0.28);
-  color: #fde68a;
-  font-size: 13.5px;
-  line-height: 1.5;
-  resize: vertical;
-  outline: none;
-  font-family: inherit;
-  transition: border-color 0.2s, box-shadow 0.2s;
-}
-
-.scene-expression-textarea::placeholder {
-  color: rgba(148, 163, 184, 0.5);
-  font-size: 12.5px;
-  font-style: italic;
-}
-
-.scene-expression-textarea:focus {
-  border-color: #fbbf24;
-  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.14);
-}
-
 .scene-textarea {
   width: 100%;
   min-height: 160px;
@@ -1528,41 +1494,7 @@
     height: 220px !important;
   }
 
-  .scene-field-label {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #cbd5e1;
-  letter-spacing: 0.2px;
-}
-
-.scene-expression-textarea {
-  width: 100%;
-  min-height: 82px;
-  padding: 11px 14px;
-  border-radius: 12px;
-  background: rgba(4, 12, 34, 0.75);
-  border: 1px solid rgba(251, 191, 36, 0.28);
-  color: #fde68a;
-  font-size: 13.5px;
-  line-height: 1.5;
-  resize: vertical;
-  outline: none;
-  font-family: inherit;
-  transition: border-color 0.2s, box-shadow 0.2s;
-}
-
-.scene-expression-textarea::placeholder {
-  color: rgba(148, 163, 184, 0.5);
-  font-size: 12.5px;
-  font-style: italic;
-}
-
-.scene-expression-textarea:focus {
-  border-color: #fbbf24;
-  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.14);
-}
-
-.scene-textarea {
+  .scene-textarea {
     min-height: 130px !important;
     font-size: 14px !important;
     padding: 12px 14px !important;
