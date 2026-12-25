@@ -61,6 +61,7 @@ const INITIAL_SCENES = [
     sceneTitle: "સીન ૧",
     text: "",
     imageSrc: null,
+    mediaType: "image",
     audioBuffer: null,
     audioDuration: 0,
   },
@@ -69,6 +70,7 @@ const INITIAL_SCENES = [
     sceneTitle: "સીન ૨",
     text: "",
     imageSrc: null,
+    mediaType: "image",
     audioBuffer: null,
     audioDuration: 0,
   },
@@ -125,6 +127,7 @@ export default function StoryVideoCreator() {
       scenes: (scs || []).map((s) => ({
         text: String(s.text || ""),
         imageSrc: String(s.imageSrc || ""),
+        mediaType: String(s.mediaType || "image"),
         imageName: String(s.imageName || ""),
         hasBlob: Boolean(s.imageBlob),
       })),
@@ -876,9 +879,14 @@ export default function StoryVideoCreator() {
     }
   }
 
-  // Handle Image Upload for a Scene
+  // Handle Image or Video Upload for a Scene (videos are strictly muted automatically)
   function handleImageUpload(sceneId, file) {
     if (!file) return;
+
+    const isVideo =
+      Boolean(file.type && file.type.startsWith("video/")) ||
+      /\.(mp4|webm|mov|m4v|ogv)$/i.test(file.name || "");
+    const mediaType = isVideo ? "video" : "image";
 
     // Create in-memory Blob URL for instant canvas display & keep file Blob for IndexedDB persistence
     const objectUrl = URL.createObjectURL(file);
@@ -896,15 +904,19 @@ export default function StoryVideoCreator() {
           if (sc.imageSrc && sc.imageSrc.startsWith("blob:")) {
             URL.revokeObjectURL(sc.imageSrc);
           }
-          return { ...sc, imageSrc: objectUrl, imageBlob: file };
+          return { ...sc, imageSrc: objectUrl, imageBlob: file, mediaType };
         }
         return sc;
       })
     );
 
     setPreviewImageModal((prev) =>
-      prev && prev.sceneId === sceneId ? { ...prev, imageSrc: objectUrl } : prev
+      prev && prev.sceneId === sceneId ? { ...prev, imageSrc: objectUrl, mediaType } : prev
     );
+
+    if (isVideo) {
+      setToastMsg("🔇 વિડીયો ઉમેરાયો અને આપોઆપ મ્યૂટ થઈ ગયો છે!");
+    }
   }
 
   function handleRemoveSceneImage(sceneId) {
@@ -914,7 +926,7 @@ export default function StoryVideoCreator() {
           if (sc.imageSrc && sc.imageSrc.startsWith("blob:")) {
             URL.revokeObjectURL(sc.imageSrc);
           }
-          return { ...sc, imageSrc: null, imageBlob: null };
+          return { ...sc, imageSrc: null, imageBlob: null, mediaType: "image" };
         }
         return sc;
       })
@@ -922,13 +934,14 @@ export default function StoryVideoCreator() {
     setPreviewImageModal(null);
   }
 
-  async function handleDownloadSceneImage(imageSrc, sceneTitle) {
+  async function handleDownloadSceneImage(imageSrc, sceneTitle, mediaType = "image") {
     if (!imageSrc) return;
+    const isVideo = mediaType === "video" || (typeof imageSrc === "string" && imageSrc.startsWith("data:video/"));
     const safeName =
       (sceneTitle || "story_scene")
         .replace(/[^a-zA-Z0-9\u0A80-\u0AFF\u0900-\u097F_-]+/g, "_")
         .replace(/^_+|_+$/g, "") || "story_scene";
-    const filename = `${safeName}_${Date.now()}.jpg`;
+    const filename = `${safeName}_${Date.now()}.${isVideo ? "mp4" : "jpg"}`;
 
     try {
       if (imageSrc.startsWith("blob:") || imageSrc.startsWith("data:")) {
@@ -985,6 +998,7 @@ export default function StoryVideoCreator() {
         sceneTitle: `સીન ${prev.length + 1}`,
         text: "",
         imageSrc: null,
+        mediaType: "image",
         audioBuffer: null,
         audioDuration: 0,
       },
@@ -1622,7 +1636,7 @@ export default function StoryVideoCreator() {
               </div>
 
               <div className="scene-body">
-                {/* Image Dropzone / Large Preview Trigger */}
+                {/* Image / Video Dropzone / Large Preview Trigger */}
                 <div className="scene-image-box">
                   {scene.imageSrc && !brokenImgIds[scene.id] ? (
                     <div
@@ -1631,6 +1645,7 @@ export default function StoryVideoCreator() {
                         setPreviewImageModal({
                           sceneId: scene.id,
                           imageSrc: scene.imageSrc,
+                          mediaType: scene.mediaType || "image",
                           sceneTitle: scene.sceneTitle || `સીન #${idx + 1}`,
                         })
                       }
@@ -1642,21 +1657,46 @@ export default function StoryVideoCreator() {
                           setPreviewImageModal({
                             sceneId: scene.id,
                             imageSrc: scene.imageSrc,
+                            mediaType: scene.mediaType || "image",
                             sceneTitle: scene.sceneTitle || `સીન #${idx + 1}`,
                           });
                         }
                       }}
-                      title="ફોટો મોટો જોવા અને બદલવા માટે ક્લિક કરો"
+                      title="મોટું જોવા અને બદલવા માટે ક્લિક કરો"
                     >
-                      <img
-                        src={scene.imageSrc}
-                        alt={`Scene ${idx + 1}`}
-                        className="image-preview-img"
-                        onError={() =>
-                          setBrokenImgIds((prev) => ({ ...prev, [scene.id]: true }))
-                        }
-                      />
-                      <div className="change-img-overlay">🔍 મોટું જુઓ / બદલો</div>
+                      {scene.mediaType === "video" ||
+                      scene.imageBlob?.type?.startsWith("video/") ||
+                      (typeof scene.imageSrc === "string" &&
+                        (scene.imageSrc.startsWith("data:video/") ||
+                          /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(scene.imageSrc))) ? (
+                        <video
+                          src={scene.imageSrc}
+                          className="image-preview-img"
+                          muted
+                          autoPlay
+                          loop
+                          playsInline
+                          onLoadedMetadata={(e) => {
+                            e.currentTarget.muted = true;
+                            e.currentTarget.volume = 0;
+                          }}
+                          onError={() =>
+                            setBrokenImgIds((prev) => ({ ...prev, [scene.id]: true }))
+                          }
+                        />
+                      ) : (
+                        <img
+                          src={scene.imageSrc}
+                          alt={`Scene ${idx + 1}`}
+                          className="image-preview-img"
+                          onError={() =>
+                            setBrokenImgIds((prev) => ({ ...prev, [scene.id]: true }))
+                          }
+                        />
+                      )}
+                      <div className="change-img-overlay">
+                        {scene.mediaType === "video" ? "🔇 મ્યૂટ વિડીયો • બદલો" : "🔍 મોટું જુઓ / બદલો"}
+                      </div>
                     </div>
                   ) : (
                     <label
@@ -1664,7 +1704,7 @@ export default function StoryVideoCreator() {
                     >
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/*,video/*"
                         onChange={(e) => {
                           handleImageUpload(scene.id, e.target.files?.[0]);
                           e.target.value = "";
@@ -1672,8 +1712,8 @@ export default function StoryVideoCreator() {
                       />
                       <div className="dropzone-placeholder">
                         <ImageIcon size={28} />
-                        <span>{brokenImgIds[scene.id] ? "ફરી ચિત્ર પસંદ કરો" : "ચિત્ર પસંદ કરો"}</span>
-                        <small>({aspectRatio} ફિટ)</small>
+                        <span>{brokenImgIds[scene.id] ? "ફરી ફોટો/વિડીયો પસંદ કરો" : "ફોટો કે વિડીયો પસંદ કરો"}</span>
+                        <small>({aspectRatio} ફિટ • વિડીયો ઓટો-મ્યૂટ)</small>
                       </div>
                     </label>
                   )}
@@ -2195,7 +2235,11 @@ export default function StoryVideoCreator() {
               onClick={(e) => e.stopPropagation()}
             >
               <div className="scene-image-lightbox-header">
-                <span>🖼️ {previewImageModal.sceneTitle || "સીન ચિત્ર"}</span>
+                <span>
+                  {previewImageModal.mediaType === "video" ? "🎬" : "🖼️"}{" "}
+                  {previewImageModal.sceneTitle || "સીન મીડિયા"}
+                  {previewImageModal.mediaType === "video" ? " (🔇 મ્યૂટ વિડીયો)" : ""}
+                </span>
                 <button
                   type="button"
                   className="scene-image-lightbox-close"
@@ -2206,16 +2250,32 @@ export default function StoryVideoCreator() {
                 </button>
               </div>
 
-              <img
-                src={previewImageModal.imageSrc}
-                alt={previewImageModal.sceneTitle || "Scene Preview"}
-                className="scene-image-lightbox-img"
-              />
+              {previewImageModal.mediaType === "video" ? (
+                <video
+                  src={previewImageModal.imageSrc}
+                  className="scene-image-lightbox-img"
+                  muted
+                  autoPlay
+                  loop
+                  playsInline
+                  controls
+                  onLoadedMetadata={(e) => {
+                    e.currentTarget.muted = true;
+                    e.currentTarget.volume = 0;
+                  }}
+                />
+              ) : (
+                <img
+                  src={previewImageModal.imageSrc}
+                  alt={previewImageModal.sceneTitle || "Scene Preview"}
+                  className="scene-image-lightbox-img"
+                />
+              )}
 
               <input
                 ref={changeImageInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/*,video/*"
                 style={{ display: "none" }}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
@@ -2233,7 +2293,7 @@ export default function StoryVideoCreator() {
                   onClick={() => changeImageInputRef.current?.click()}
                 >
                   <Upload size={16} />
-                  <span>ચિત્ર બદલો</span>
+                  <span>ફોટો/વિડીયો બદલો</span>
                 </button>
 
                 <button
@@ -2242,12 +2302,13 @@ export default function StoryVideoCreator() {
                   onClick={() =>
                     handleDownloadSceneImage(
                       previewImageModal.imageSrc,
-                      previewImageModal.sceneTitle
+                      previewImageModal.sceneTitle,
+                      previewImageModal.mediaType
                     )
                   }
                 >
                   <Download size={16} />
-                  <span>ચિત્ર ડાઉનલોડ</span>
+                  <span>ડાઉનલોડ</span>
                 </button>
 
                 <button
@@ -2256,7 +2317,7 @@ export default function StoryVideoCreator() {
                   onClick={() => handleRemoveSceneImage(previewImageModal.sceneId)}
                 >
                   <Trash2 size={16} />
-                  <span>ચિત્ર હટાવો</span>
+                  <span>હટાવો</span>
                 </button>
 
                 <button

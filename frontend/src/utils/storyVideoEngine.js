@@ -494,6 +494,82 @@ function createCartoonBgmBuffer(audioCtx, durationSec, sceneStartTimes = []) {
   return buf;
 }
 
+export function isVideoMedia(src, mediaType = "", blob = null) {
+  if (mediaType === "video") return true;
+  if (blob && typeof blob.type === "string" && blob.type.startsWith("video/")) return true;
+  if (typeof src === "string") {
+    if (src.startsWith("data:video/")) return true;
+    if (/\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(src)) return true;
+  }
+  return false;
+}
+
+/**
+ * Load HTMLVideoElement (strictly muted) from Blob URL or Video URL
+ */
+export function loadSceneVideo(src) {
+  return new Promise((resolve) => {
+    if (!src) {
+      resolve(null);
+      return;
+    }
+    const vid = document.createElement("video");
+    vid.muted = true;
+    vid.defaultMuted = true;
+    vid.volume = 0;
+    vid.playsInline = true;
+    vid.loop = true;
+    vid.preload = "auto";
+    if (typeof src === "string" && !src.startsWith("blob:") && !src.startsWith("data:")) {
+      vid.crossOrigin = "anonymous";
+    }
+
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+
+    const timer = setTimeout(() => {
+      finish(vid.readyState >= 2 ? vid : null);
+    }, 8000);
+
+    vid.onloadeddata = () => finish(vid);
+    vid.onerror = () => {
+      console.warn("Failed to load scene video:", src);
+      finish(null);
+    };
+    vid.src = src;
+    try {
+      vid.load();
+    } catch (e) {
+      // ignore
+    }
+  });
+}
+
+function syncVideoToTime(vid, sceneElapsed) {
+  if (!vid || vid.tagName !== "VIDEO") return;
+  vid.muted = true;
+  vid.volume = 0;
+  const dur = vid.duration;
+  if (dur && isFinite(dur) && dur > 0) {
+    const targetTime = Math.max(0, sceneElapsed) % dur;
+    if (Math.abs(vid.currentTime - targetTime) > 0.35) {
+      try {
+        vid.currentTime = targetTime;
+      } catch (e) {
+        // ignore seek before ready
+      }
+    }
+  }
+  if (vid.paused) {
+    vid.play().catch(() => {});
+  }
+}
+
 /**
  * Load HTMLImageElement from Blob URL or Image URL
  */
@@ -678,33 +754,36 @@ function drawKenBurnsCover(ctx, img, width, height, progress, shotIdx = 0, isCar
 
   ctx.save();
 
-  // Dynamic continuous motion:
-  // 1. Slow, elegant zoom in (scale from 1.06 to 1.19)
-  const scale = 1.06 + progress * 0.13;
+  const isVideo = img?.tagName === "VIDEO";
+  const scale = isVideo ? 1.01 : 1.06 + progress * 0.13;
 
-  // 2. Continuous 3D camera pan / drift depending on shotIdx:
+  // 2. Continuous 3D camera pan / drift depending on shotIdx (images only; video plays natively):
   let panX = 0;
   let panY = 0;
 
-  if (shotIdx % 4 === 0) {
-    // Gentle drift from left to right & upward
-    panX = (progress - 0.5) * 55;
-    panY = -progress * 38;
-  } else if (shotIdx % 4 === 1) {
-    // Gentle drift from right to left & downward
-    panX = -(progress - 0.5) * 55;
-    panY = progress * 32;
-  } else if (shotIdx % 4 === 2) {
-    // Center push-in with gentle horizontal sway
-    panX = Math.sin(progress * Math.PI) * 35;
-    panY = -progress * 45;
-  } else {
-    // Diagonal pan
-    panX = (progress - 0.5) * 45;
-    panY = (progress - 0.5) * 45;
+  if (!isVideo) {
+    if (shotIdx % 4 === 0) {
+      // Gentle drift from left to right & upward
+      panX = (progress - 0.5) * 55;
+      panY = -progress * 38;
+    } else if (shotIdx % 4 === 1) {
+      // Gentle drift from right to left & downward
+      panX = -(progress - 0.5) * 55;
+      panY = progress * 32;
+    } else if (shotIdx % 4 === 2) {
+      // Center push-in with gentle horizontal sway
+      panX = Math.sin(progress * Math.PI) * 35;
+      panY = -progress * 45;
+    } else {
+      // Diagonal pan
+      panX = (progress - 0.5) * 45;
+      panY = (progress - 0.5) * 45;
+    }
   }
 
-  const imgAspect = img.width / img.height;
+  const rawW = isVideo ? (img.videoWidth || width) : (img.width || width);
+  const rawH = isVideo ? (img.videoHeight || height) : (img.height || height);
+  const imgAspect = rawW / Math.max(1, rawH);
   const canvasAspect = width / height;
 
   let drawW, drawH;
@@ -792,7 +871,10 @@ export async function createStoryVideoRenderer({
   let loadedCount = 0;
   const rawLoadedScenes = await Promise.all(
     scenes.map(async (sc, i) => {
-      const img = sc.imageSrc ? await loadImg(sc.imageSrc) : null;
+      const useVideo = isVideoMedia(sc.imageSrc, sc.mediaType, sc.imageBlob);
+      const img = sc.imageSrc
+        ? (useVideo ? await loadSceneVideo(sc.imageSrc) : await loadImg(sc.imageSrc))
+        : null;
       let audioBuf = sc.audioBuffer;
       if (!audioBuf && sc.text) {
         audioBuf = await fetchSceneAudio(
@@ -916,6 +998,15 @@ export async function createStoryVideoRenderer({
     if (activeScene) {
       const sceneElapsed = Math.max(0, t - activeScene.startTime);
       const sceneProg = Math.min(1, sceneElapsed / (activeScene.duration + SCENE_PAUSE));
+
+      if (activeScene.img?.tagName === "VIDEO") {
+        syncVideoToTime(activeScene.img, sceneElapsed);
+      }
+      loadedScenes.forEach((sc, idx) => {
+        if (idx !== activeIdx && idx !== activeIdx - 1 && sc.img?.tagName === "VIDEO" && !sc.img.paused) {
+          try { sc.img.pause(); } catch (e) {}
+        }
+      });
 
       // Check if transitioning in from previous scene
       const FADE_TIME = 0.35;
@@ -1152,6 +1243,15 @@ export async function createStoryVideoRenderer({
   }
 
   function close() {
+    loadedScenes.forEach((sc) => {
+      if (sc.img?.tagName === "VIDEO") {
+        try {
+          sc.img.pause();
+          sc.img.removeAttribute("src");
+          sc.img.load();
+        } catch (e) {}
+      }
+    });
     try {
       if (audioCtx.state !== "closed") {
         audioCtx.close();

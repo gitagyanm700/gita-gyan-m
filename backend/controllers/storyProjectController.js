@@ -117,8 +117,20 @@ exports.saveProject = async (req, res) => {
           imgUrl = null;
         }
 
-        // If user uploaded a new image as base64 data URL, upload to Cloudinary
-        if (imgUrl && typeof imgUrl === "string" && imgUrl.startsWith("data:image")) {
+        // If user uploaded a new image or video as base64 data URL, upload to Cloudinary
+        if (imgUrl && typeof imgUrl === "string" && imgUrl.startsWith("data:video")) {
+          try {
+            const uploadRes = await cloudinary.uploader.upload(imgUrl, {
+              resource_type: "video",
+              folder: "bhagavad_gita/story_projects",
+              public_id: `story_vid_${Date.now()}_${i}`,
+              overwrite: true,
+            });
+            imgUrl = uploadRes.secure_url;
+          } catch (uploadErr) {
+            console.warn("Cloudinary upload failed for scene video:", uploadErr.message);
+          }
+        } else if (imgUrl && typeof imgUrl === "string" && imgUrl.startsWith("data:image")) {
           try {
             const uploadRes = await cloudinary.uploader.upload(imgUrl, {
               folder: "bhagavad_gita/story_projects",
@@ -138,6 +150,7 @@ exports.saveProject = async (req, res) => {
           sceneTitle: sc.sceneTitle || `સીન ${i + 1}`,
           text: sc.text || "",
           imageSrc: imgUrl,
+          mediaType: sc.mediaType === "video" || (typeof imgUrl === "string" && /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(imgUrl)) ? "video" : "image",
           audioDuration: Number(sc.audioDuration) || 0,
         };
       })

@@ -223,6 +223,7 @@ async function serializeScenes(scenes) {
         sceneTitle: s.sceneTitle,
         text: s.text || "",
         imageBlob: blob,
+        mediaType: s.mediaType || (blob?.type?.startsWith("video/") ? "video" : "image"),
         imageSrc: s.imageSrc && !s.imageSrc.startsWith("blob:") ? s.imageSrc : null,
       };
     })
@@ -243,6 +244,7 @@ function deserializeScenes(scenes) {
       sceneTitle: s.sceneTitle || `સીન ${idx + 1}`,
       text: s.text || "",
       imageBlob: s.imageBlob || null,
+      mediaType: s.mediaType || (s.imageBlob?.type?.startsWith("video/") ? "video" : "image"),
       imageSrc,
       audioBuffer: null,
       audioDuration: s.audioDuration || 0,
@@ -389,8 +391,23 @@ export async function saveStoryProject({
     const processedScenes = await Promise.all(
       (scenes || []).map(async (s) => {
         let imgSrc = s.imageSrc || null;
+        const isVideo =
+          s.mediaType === "video" ||
+          (s.imageBlob instanceof Blob && s.imageBlob.type?.startsWith("video/")) ||
+          (typeof imgSrc === "string" && (imgSrc.startsWith("data:video/") || /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(imgSrc)));
 
-        if (s.imageBlob instanceof Blob) {
+        if (isVideo) {
+          if (s.imageBlob instanceof Blob && s.imageBlob.size <= 20 * 1024 * 1024) {
+            try {
+              imgSrc = await new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onloadend = () => resolve(typeof reader.result === "string" ? reader.result : null);
+                reader.onerror = () => resolve(null);
+                reader.readAsDataURL(s.imageBlob);
+              });
+            } catch (e) {}
+          }
+        } else if (s.imageBlob instanceof Blob) {
           const compressed = await compressImageForUpload(s.imageBlob);
           if (compressed) imgSrc = compressed;
         } else if (imgSrc) {
@@ -408,6 +425,7 @@ export async function saveStoryProject({
           sceneTitle: s.sceneTitle || "",
           text: s.text || "",
           imageSrc: imgSrc,
+          mediaType: isVideo ? "video" : "image",
           audioDuration: s.audioDuration || 0,
         };
       })
@@ -668,6 +686,7 @@ export async function getStoryProject(projectId) {
             sceneTitle: s.sceneTitle || `સીન ${idx + 1}`,
             text: s.text || "",
             imageSrc: s.imageSrc || null,
+            mediaType: s.mediaType || "image",
             imageBlob: null,
             audioBuffer: null,
             audioDuration: s.audioDuration || 0,
